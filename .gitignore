@@ -5,6 +5,8 @@ tmp/
 data/
 results/*
 !results/EXPERIMENTS.md
+!results/P2_BASE_WS_WAFFLE.md
+!results/p2_base_ws_waffle.csv
 submission/
 .local/
 third_party/

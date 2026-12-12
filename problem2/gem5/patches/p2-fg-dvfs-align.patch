@@ -1,0 +1,193 @@
+--- a/src/sim/FgDvfsController.py
++++ b/src/sim/FgDvfsController.py
+@@ -30,3 +30,8 @@
+     ramp = Param.Latency("13ns", "One voltage ramp")
+     hop = Param.Latency("333ps", "Notice delay per mesh hop (one cycle)")
+     cols = Param.Int(4, "Mesh columns; core and bank i sit in tile i")
++    align = Param.Bool(
++        True,
++        "Back at level 0, put the core's clock edges on the multiples of "
++        "the nominal period (False: as before the alignment)",
++    )
+--- a/src/sim/fg_dvfs.cc
++++ b/src/sim/fg_dvfs.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "base/logging.hh"
+ #include "cpu/base.hh"
++#include "sim/core.hh"
+ #include "sim/cur_tick.hh"
+ #include "sim/p2_clock_domain.hh"
+ 
+@@ -16,7 +17,8 @@
+ 
+ FgDvfsController::FgDvfsController(const Params &p)
+     : SimObject(p), m_domains(p.domains), m_cpus(p.cpus), m_period(p.period),
+-      m_ramp(p.ramp), m_hop(p.hop), m_cols(p.cols), m_cores(p.domains.size())
++      m_ramp(p.ramp), m_hop(p.hop), m_cols(p.cols), m_align(p.align),
++      m_cores(p.domains.size())
+ {
+     fatal_if(m_domains.size() != m_cpus.size(),
+              "FgDvfsController: one clock domain per core");
+@@ -26,7 +28,10 @@
+     for (int i = 0; i < m_cores.size(); i++) {
+         m_cores[i].event.reset(new EventFunctionWrapper(
+             [this, i]{ step(i); }, p.name + ".core" + std::to_string(i)));
++        m_cores[i].alignEvent.reset(new EventFunctionWrapper(
++            [this, i]{ align(i); }, p.name + ".align" + std::to_string(i)));
+     }
++    registerExitCallback([this]{ report(); });
+ }
+ 
+ int
+@@ -47,6 +52,17 @@
+     Tick up = now + m_period;
+     switch (c.state) {
+       case HIGH:
++        // Called on a Ruby clock edge: a core at level 0 has an edge now,
++        // once the low clock's last cycle and the stretch are over.
++        if (!m_align) {
++            // nothing to check: the core stays where the low clock left it
++        } else if (now >= c.gridFrom) {
++            m_edgeChecks++;
++            if (m_cpus[core]->clockEdge() != now)
++                m_offEdge++;
++        } else {
++            m_earlyNotices++;
++        }
+         c.state = NOTICE;
+         c.upStart = up;
+         schedule(*c.event, now + hops(core, bank) * m_hop);
+@@ -69,6 +85,14 @@
+ {
+     Core &c = m_cores[core];
+     if (c.state == NOTICE) {
++        if (c.alignEvent->scheduled()) {
++            // Lowered again around the low clock's last edge: no stretch
++            // (or, one tick into it, the stretched cycle ends as planned).
++            deschedule(*c.alignEvent);
++            if (!c.stretch)
++                m_stretchDrops++;
++            c.stretch = 0;
++        }
+         m_domains[core]->setPerfLevel(1);
+         c.state = LOW;
+         c.lowStart = curTick();
+@@ -87,7 +111,57 @@
+         c.rampTicks += std::min(total, 2 * m_ramp + c.extraRamp);
+         c.lowFreqInsts += m_cpus[core]->totalInsts() - c.instsAtLow;
+         c.state = HIGH;
++        m_ups++;
++        // The low clock's last edge (the next edge of the core) is where the
++        // nominal period takes over. Off the nominal grid: stretch there.
++        Tick edge = m_align ? m_cpus[core]->clockEdge() : 0;
++        c.gridFrom = edge;
++        if (edge % m_domains[core]->clockPeriod()) {
++            if (edge == curTick())
++                align(core);
++            else
++                schedule(*c.alignEvent, edge);
++        }
+     }
+ }
+ 
++void
++FgDvfsController::align(int core)
++{
++    Core &c = m_cores[core];
++    P2ClockDomain *domain = m_domains[core];
++    const Tick nominal = domain->clkPeriodAtPerfLevel(0);
++    if (!c.stretch) {
++        // On the low clock's last edge, before the core's tick of this edge
++        // (event priority): the cycle that starts here ends one nominal
++        // period after the next multiple of the nominal period.
++        c.stretch = nominal - curTick() % nominal;
++        c.gridFrom = curTick() + nominal + c.stretch;
++        domain->clockPeriod(nominal + c.stretch);
++        m_stretches++;
++        m_stretchTicks += c.stretch;
++        m_stretchMax = std::max(m_stretchMax, c.stretch);
++        // The clocked objects take the end of the stretched cycle as their
++        // next edge once the time has passed its start.
++        schedule(*c.alignEvent, curTick() + 1);
++    } else {
++        domain->clockPeriod(nominal);
++        c.stretch = 0;
++        if (m_cpus[core]->clockEdge() % nominal)
++            m_offGrid++;
++    }
++}
++
++void
++FgDvfsController::report() const
++{
++    inform("FgDvfsController: returns to level 0 %d, with a stretched cycle "
++           "%d (ticks added: total %d, longest %d), stretches dropped %d, "
++           "edges off the nominal grid after a stretch %d; fetch notices "
++           "at level 0: before the first nominal edge %d, after it %d, of "
++           "the latter with no core edge at the notice %d",
++           m_ups, m_stretches, m_stretchTicks, m_stretchMax, m_stretchDrops,
++           m_offGrid, m_earlyNotices, m_edgeChecks, m_offEdge);
++}
++
+ } // namespace gem5
+--- a/src/sim/fg_dvfs.hh
++++ b/src/sim/fg_dvfs.hh
+@@ -16,6 +16,15 @@
+  * voltage is kept as time totals for the power model: the time at the low
+  * frequency, the part of it in a ramp, and the instructions committed in it.
+  * The totals of a low period are added when it ends.
++ *
++ * Back at level 0 the core must have its clock edges where the other clocks
++ * of the nominal period (Ruby) have theirs: at the multiples of that period.
++ * The low period is not a multiple of it, so the low clock's last edge is in
++ * general between two such ticks. The frequency goes back as before; the one
++ * cycle that starts at that last edge is made longer by the distance to the
++ * next multiple (less than one nominal period), and every later edge is on a
++ * multiple. A fetch that lowers the core again before that cycle has started
++ * drops the stretch.
+  */
+ 
+ #ifndef __SIM_FG_DVFS_HH__
+@@ -74,9 +83,18 @@
+         uint64_t downs = 0;
+         uint64_t misses = 0;
+         std::unique_ptr<EventFunctionWrapper> event;
++        // Lengthening of the first nominal cycle after a low period
++        Tick stretch = 0;
++        std::unique_ptr<EventFunctionWrapper> alignEvent;
++        // At level 0: the first edge of the nominal clock after the low
++        // clock's last cycle (and the stretch); every nominal tick from
++        // there on is an edge of the core
++        Tick gridFrom = 0;
+     };
+ 
+     void step(int core);
++    void align(int core);
++    void report() const;
+     int hops(int core, int bank) const;
+ 
+     static FgDvfsController *s_instance;
+@@ -87,7 +105,22 @@
+     const Tick m_ramp;
+     const Tick m_hop;
+     const int m_cols;
++    const bool m_align;
+     std::vector<Core> m_cores;
++
++    // Whole-run totals, printed at the end (report()).
++    uint64_t m_ups = 0;            // returns to level 0
++    uint64_t m_stretches = 0;      // of them with a lengthened cycle
++    uint64_t m_stretchTicks = 0;
++    Tick m_stretchMax = 0;
++    uint64_t m_stretchDrops = 0;   // lowered again before the stretch began
++    uint64_t m_offGrid = 0;        // edge after a stretch not on a multiple
++    // Fetch notices (on a Ruby edge) for a core at level 0: before its
++    // first nominal edge; after it; of the latter, the core clock had no
++    // edge at that tick
++    uint64_t m_earlyNotices = 0;
++    uint64_t m_edgeChecks = 0;
++    uint64_t m_offEdge = 0;
+ };
+ 
+ } // namespace gem5

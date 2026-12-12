@@ -157,6 +157,24 @@
 - develop: 2026-11-22 기준 develop에도 같은 코드가 있다. upstream 이슈·PR은 아직 검색하지 않았다.
 - 우리 실험과의 관계: 수정 전 바이너리로 돈 실행은 `base`를 포함해 모두 이 동작을 가진다. 얼마나 영향을 받았는지는 실행마다 다르고, 고친 바이너리로 다시 돌려 cycle 수가 같으면 그 실행은 이 경우를 만나지 않은 것이다.
 
+### 0.6 주기를 바꾼 코어의 클럭 edge가 Ruby 클럭 격자에서 벗어난 채 남아 L1D 접근이 적게 세어짐 (수정함: FG-DVFS 컨트롤러에서 정렬)
+
+- 해당 문제: 코어마다 클럭 도메인을 두고 실행 중에 주기를 바꾸는 구성(우리는 `--fg-dvfs`, 333 ↔ 833 tick)에서 Ruby 캐시를 쓸 때. 낮은 주기가 기본 주기의 정수배가 아니면 생긴다.
+- 증상: 코어를 한 번 내렸다 올린 뒤로 그 코어의 L1D 읽기 수(`Dcache.numDataArrayReads`)와 L0 `Load` 이벤트가 커밋된 load에 비해 줄고 `lsq0.blockedByCache`가 는다. 짧은 시험(streamcluster checkpoint, warm-up 200만 cycle 뒤 측정 500만 cycle, 2026-12-11): L1D 읽기 ÷ 명령어가 FG 없음 0.3819 → FG 있음 0.2921(−23.5%), L0 Load ÷ 커밋된 load 0.8485 → 0.6356, `blockedByCache` 303,040 → 848,070.
+- 원인 (소스로 확인): `SrcClockDomain::clockPeriod`(`src/sim/clock_domain.cc`)는 주기를 바꿀 때 소속 객체의 다음 edge를 옛 주기로 맞추고 거기서부터 새 주기를 센다(`Clocked::update`, `src/sim/clocked_object.hh`). 833으로 k cycle 돌고 333으로 돌아오면 코어 edge가 333의 배수에서 `k × 833 mod 333`만큼 벗어난 채 남고, 다시 맞춰 주는 곳이 없다. Ruby는 333의 배수 tick에서 돈다(`Sequencer::makeRequest`가 요청을 자기 `clockEdge()`에 넣고 응답도 Ruby edge에 온다).
+- 읽기 수가 줄어드는 경로 (추정, 실행으로 따라가지는 않음): 코어 edge가 Ruby edge 사이에 있으면 요청은 다음 Ruby edge까지 기다리고 응답은 코어 cycle 중간에 와서, 접근 하나가 코어 cycle로 하나 더 걸린다. 그동안 같은 line으로 가는 다른 load가 Sequencer에서 앞 요청에 합쳐져(`RequestStatus_Aliased`) 캐시 접근으로 세어지지 않는다.
+- 가려낸 실행 (2026-12-11, 같은 짧은 시험, 판정 기준은 실행 전에 정함): 컨트롤러가 코어 클럭을 건드리지 않게 하면 0.3819(FG 없음과 통계가 줄 단위로 같음), 낮은 주기를 666(333의 2배)으로 두면 0.3802. 클럭 도메인을 따로 둔 것이나 느려진 것 자체가 아니라 edge 어긋남이 원인이다.
+- 수정: `problem2/gem5/patches/p2-fg-dvfs-align.patch`(`src/sim/fg_dvfs.cc`, `fg_dvfs.hh`, `FgDvfsController.py`). 올라오는 시점과 주파수 단계 변경은 그대로 둔다. 낮은 클럭의 마지막 edge에서 시작하는 cycle 하나를 "333 + 다음 333 배수까지 남은 tick"으로 늘린다(그 edge에서 코어 tick보다 먼저 도메인 주기를 그 값으로 두고 1 tick 뒤에 333으로 되돌린다). 그 뒤의 edge는 모두 333의 배수다. 그 cycle이 시작하기 전에 코어가 다시 내려가면 늘리지 않는다. 컨트롤러 인자 `align`(기본 켬)을 끄면 정렬 코드를 타지 않는다. 실행이 끝날 때 로그에 `FgDvfsController:` 한 줄로 횟수를 찍는다. 적용 순서: 다른 patch를 모두 넣은 트리에 마지막으로 `git apply` 한다(`p2-waffle-checks.patch`가 고친 `fg_dvfs.*` 위에 얹힌다).
+- 확인 (2026-12-11, 같은 짧은 시험, 기준은 실행 전에 정함):
+  - 효과: L1D 읽기 ÷ 명령어 0.3778. 옛 0.2921에서 FG 없음 0.3819까지 거리의 95.4%(기준 90% 이상). L0 Load ÷ 커밋된 load 0.8414, `blockedByCache` 301,716.
+  - 격자: 올라온 69,716번 중 69,673번에서 cycle을 늘렸다(43번은 그 전에 다시 내려감). 늘린 뒤 edge가 333의 배수가 아닌 경우 0번. 그 뒤 Ruby edge에 온 가져오기 통지 69,159번에서 코어 edge가 같은 tick이 아닌 경우 0번(늘린 cycle이 끝나기 전에 온 통지 557번은 따로 셈).
+  - 지연: 늘린 길이는 평균 183 tick, 최대 332 tick(올라올 때마다 한 번).
+  - FG 동작: 가져온 횟수 재현 검사 differ 0, 클럭 검사 PASS(최대 오차 0.439%), APIC 주기 5328 외 0개.
+  - FG를 쓰지 않는 실행: 옛 바이너리와 통계 이름 21,035개가 같고 956,537줄이 모두 같다.
+- 남는 것: 833으로 도는 동안은 edge가 격자에 맞을 수 없어, 그 구간의 load는 여전히 적게 세어질 수 있다. 늘린 cycle에서 2 cycle 이상 뒤로 잡은 이벤트(여러 cycle 걸리는 연산의 완료)는 늘린 길이만큼 늦게 온다(올라올 때마다 그 cycle 하나에서만).
+- upstream: gem5의 버그라기보다 주기를 바꾸는 쪽이 위상을 챙겨야 하는 동작이다. upstream 이슈·PR은 검색하지 않았다.
+- 우리 실험과의 관계: 고치기 전 바이너리로 돈 `--fg-dvfs` 실행(`waffle`, `fgdvfs`)은 모두 이 동작을 가진다. FG를 쓰지 않는 `base`, `ws`는 해당 없다. GDVFS도 실행 중에 코어 주기를 바꾸지만, 정렬은 FG-DVFS 컨트롤러에만 넣었고 GDVFS 실행은 확인하지 않았다. 여덟 앱의 `waffle`을 고친 바이너리로 다시 돌린 결과는 [results/P2_BASE_WS_WAFFLE.md](../results/P2_BASE_WS_WAFFLE.md)에 있다. [results/EXPERIMENTS.md](../results/EXPERIMENTS.md) 5절의 `waffle` 수치는 고치기 전 값이다.
+
 ## 1. 수정 PR이 없는 이슈
 
 ### 1.1 MESI_Three_Level checkpoint 복원 후 MessageBuffer panic — [gem5/gem5#1597](https://github.com/gem5/gem5/issues/1597)

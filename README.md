@@ -14,13 +14,13 @@
 | `problem1/` | gem5 실행 설정, gem5 → McPAT 변환기, McPAT → HotSpot 변환기. 자세한 내용은 [problem1/README.md](problem1/README.md) |
 | `problem2/` | GDP·WaFFLe 정책(`gdp_policy.py`, `waffle_policy.py`), 구간별 전력·온도 계산(`p2_mcpat.py`, `p2_energy.py`, `p2_thermal.py`) |
 | `problem2/gem5/` | Problem 2 gem5 설정(코어, 2·3단계 캐시 mesh, 실행 스크립트), 검증 스크립트, 비교 실행 스크립트 |
-| `problem2/gem5/patches/` | gem5 v25.1.0.1에 적용하는 패치 14개 |
+| `problem2/gem5/patches/` | gem5 v25.1.0.1에 적용하는 패치 15개 |
 | `patches/` | McPAT·HotSpot 패치 |
 | `scripts/` | 설치, 진단, Problem 1 실행·스윕·집계 |
 | `configs/` | 도구 버전 고정, 코어 구성, 전력·열 조건 |
 | `tests/` | 단위·통합 테스트 |
 | `docs/` | gem5에서 찾은 문제와 수정(`GEM5_KNOWN_ISSUES.md`), 코어 파라미터 근거(`HASWELL_BASE.md`) |
-| `results/` | 확정된 Problem 2 실험의 목적·설정·결과·해석 정리([EXPERIMENTS.md](results/EXPERIMENTS.md)) |
+| `results/` | 확정된 Problem 2 실험의 목적·설정·결과·해석 정리([EXPERIMENTS.md](results/EXPERIMENTS.md)), 여덟 앱의 base·ws·waffle 결과([P2_BASE_WS_WAFFLE.md](results/P2_BASE_WS_WAFFLE.md)) |
 
 ## 참고 논문
 
@@ -55,7 +55,7 @@ cd ~/projects/swe3021-toolchain/gem5
 for p in ruby-stale-coalesced-load ruby-three-level-flush ruby-mesi-functional-read ruby-bank-power \
          ruby-block-migrate ruby-power-stats p2-clock-domain ruby-delayhead-fifo ruby-bank-hold \
          ruby-way-gating p2-fg-dvfs p2-waffle-checks x86-hlt-pending-interrupt \
-         o3-interrupt-taken-twice; do
+         o3-interrupt-taken-twice p2-fg-dvfs-align; do
   git apply <repo>/problem2/gem5/patches/$p.patch
 done
 scons defconfig build/X86_P2 build_opts/X86
@@ -113,6 +113,13 @@ bash <repo>/problem2/gem5/run_compare.sh bodytrack:base bodytrack:ws bodytrack:f
 | `ws`, `fgdvfs`, `waffle` | WaFFLe way 끄기만, 미스 단위 DVFS만, 둘 다 |
 
 온도 계산에는 도구 폴더 `p2check/` 아래의 이벤트 에너지 모델, 온도별 누설 표, 워크로드별 시작 온도 상태가 필요하다. 각각 `python -m problem2.p2_energy build`, `python -m problem2.p2_thermal leakage` / `leakage-low`, 기준 실행의 정상 상태 계산으로 만든다.
+
+여덟 앱의 `base`·`ws`·`waffle` 결과([results/P2_BASE_WS_WAFFLE.md](results/P2_BASE_WS_WAFFLE.md))는 LoopPoint 구간 실행과, 실행마다 자기 정상 상태에서 시작하는 온도 계산(대류 열저항 0.14 K/W)으로 냈다:
+
+```bash
+LP=1 bash <repo>/problem2/gem5/run_compare.sh bodytrack:base bodytrack:ws bodytrack:waffle
+cd <repo> && PYTHONPATH=. python3 problem2/rc_thermal.py 0.14 <실행 폴더> <이벤트 에너지 모델 폴더> <정상 상태 출력 폴더> <온도 출력 폴더>
+```
 
 테스트:
 

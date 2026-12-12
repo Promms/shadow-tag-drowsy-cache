@@ -9,6 +9,7 @@ GDP와 WaFFLe 구현. 빌드와 실행 방법은 [저장소 README](../README.md
 | `p2_mcpat.py` | gem5 통계 → McPAT 입력 |
 | `p2_energy.py` | McPAT로 만든 이벤트당 에너지 모델과 선형성 확인 |
 | `p2_thermal.py` | 구간별 블록 전력, 온도별 누설, floorplan, HotSpot transient 계산 |
+| `rc_thermal.py` | 끝난 LoopPoint 실행의 온도를 다른 대류 열저항으로, 실행 자기 정상 상태에서 시작해 계산 |
 | `gem5/p2_fs.py` | 체크포인트·복원 실행, 구간마다 정책 호출, 전력 기록 |
 | `gem5/p2_core.py` | O3 코어 구성 |
 | `gem5/mesi_two_level_mesh.py`, `gem5/mesi_three_level_mesh.py`, `gem5/garnet_mesh.py` | 2·3단계 캐시와 4×4 Garnet mesh |
