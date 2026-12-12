@@ -35,7 +35,7 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
   - 예외는 canneal이다. 나누면 열점이 router에서 exu 조각으로 옮겨 가고, A10g 효과가 −1.01에서 −0.68 K로 준다.
   - 이 확인도 r0.14 base screening이다. 전체 loop와 다른 r은 하지 않았다.
 - 팀 floorplan(tile 안 행 배치)도 팀이 정한 가정이다(`p2_thermal.ROWS`, EXPERIMENTS 3.2).
-- **GDVFS와 함께 쓰면(5절):** 온도 대신 성능으로 돌려받는다. 에뮬레이션에서 A10g는 GDVFS 낮은 동작점 시간을 19–43% 줄인다(core 평균 늘어남: blackscholes 10.4 → 7.1%, bodytrack 5.8 → 3.3%, freqmine 16.1 → 13.0%, streamcluster 3.9 → 2.9%, swaptions 17.0 → 13.8%). 단, 가장 느린 core 기준(barrier)으로는 거의 그대로다(32.7 → 32.2%). gem5 확인은 5절.
+- **GDVFS와 함께 쓰면(5절):** 온도 대신 성능으로 돌려받는다. 에뮬레이션에서 A10g는 GDVFS 낮은 동작점 시간을 19–43% 줄인다(core 평균 늘어남: blackscholes 10.4 → 7.1%, bodytrack 5.8 → 3.3%, freqmine 16.1 → 13.0%, streamcluster 3.9 → 2.9%, swaptions 17.0 → 13.8%). 단, 가장 느린 core 기준(barrier)으로는 거의 그대로다(32.7 → 32.2%). gem5에서 GDVFS run이 1.37–1.71% 빨라졌다(4앱, 5절).
 
 ## 1. 방법
 
@@ -89,7 +89,7 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 - 손 배치 H1–H5: −0.18 ~ +0.12 K(corr)다. H5(ren을 가운데로)는 stock에서 −1.20 K로, stock의 ren 열점에만 맞는 배치다.
 - thread 고정 규칙(loo): 앱마다 뜨거운 thread가 달라 오히려 +0.14 K다.
 
-## 5. gem5 확인: A10g floorplan에서 GDVFS가 덜 걸리는가 (진행 중)
+## 5. gem5 확인: A10g floorplan에서 GDVFS가 덜 걸리는가 (`table_gem5.md`, `gem5.json`)
 
 조건:
 - 앱 4개(swaptions, blackscholes, freqmine, bodytrack) × {team, A10g}, 8 run(동시 4)이다.
@@ -98,11 +98,22 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 - 스크립트는 `scripts/run_L.sh`, `queue_L.sh`이고, 에뮬레이션 예측은 `table_emu_gdvfs.md`에 있다.
 - 확인: A10g run의 `thermal/chip.flp`는 A10g 형상이다(tile 폭 3.84 mm, lsu 2.42 mm).
 
-결과는 run이 끝나면 여기에 채운다.
+| 앱 | cycles vs HF base %: team / A10g | A10g vs team cycles % | 회수 % | 낮은 동작점 %: team / A10g (예측) | peak 시간 평균 °C: team / A10g | peak 최고 °C: team / A10g |
+| --- | --- | --- | --- | --- | --- | --- |
+| swaptions | +7.29 / +5.82 | -1.37 | +20 | 62.8 / 50.5 (49.3 / 40.1) | 74.70 / 74.69 | 74.92 / 74.92 |
+| blackscholes | +9.42 / +7.75 | -1.53 | +18 | 29.5 / 20.2 (29.5 / 20.2) | 74.58 / 74.58 | 74.69 / 74.76 |
+| freqmine | +8.57 / +6.71 | -1.71 | +22 | 61.7 / 49.1 (48.8 / 39.5) | 74.68 / 74.66 | 74.84 / 74.84 |
+| bodytrack | +4.86 / +3.10 | -1.68 | +36 | 19.6 / 10.9 (18.8 / 10.7) | 74.11 / 74.02 | 74.71 / 74.76 |
+
+- **A10g floorplan에서 GDVFS run이 1.37–1.71% 빠르다(4앱 평균 −1.57%).** GDVFS가 잃은 cycle의 18–36%를 되찾는다. 8 run 모두 rc=0이다.
+- 낮은 동작점 시간은 상대적으로 19–44% 준다(team → A10g). 에뮬레이션이 예측한 상대 감소(19–43%)와 맞는다. blackscholes와 bodytrack은 절대값도 0.8 %p 안에서 맞는다. swaptions와 freqmine은 gem5 쪽 절대값이 13 %p 크다. c6_gating 설계 B에서 같은 두 앱에서 본 차이와 같다.
+- 온도는 두 floorplan이 같다(peak 시간 평균 차 ≤ 0.09 K). GDVFS가 74.5 °C에 붙잡고 있으므로, floorplan 이득이 온도가 아니라 시간으로 나온 것이다.
+- **잡음:** 같은 앱의 run 두 개 사이 cycle 차이는 c6_gating 4절에서 swaptions 0.00%, blackscholes −0.01%, bodytrack +0.08%, freqmine +0.05%였다(base vs WaFFLe). 이 측정은 그 바닥보다 17배 이상 크다.
+- 범위: GDVFS가 걸리는 4앱만 했다. streamcluster(에뮬레이션 −1.0 %p)는 돌리지 않았다. canneal, dedup, fluidanimate는 GDVFS가 걸리지 않는다.
 
 ## 6. 남은 방향 (후보 1a 다음)
 1. **1a의 배선 비용 측정:** 블록을 늘려 생기는 지연을 gem5 파라미터로 근사한다(예: load-to-use +1 cycle, bypass +1 cycle). 그 성능 비용이 ≤ 2%인지 본다. 이 값이 1a 판정의 남은 조건이다.
-2. **1a + GDVFS(5절):** 온도 대신 성능을 돌려받는 쪽이다. gem5 결과가 에뮬레이션(평균 core 늘어남 19–43% 감소)을 따르면 "같은 온도 한계에서 더 빠름"으로 비교할 수 있다.
+2. **1a + GDVFS를 나머지 앱과 다른 한계 온도로 넓히기:** 5절에서 4앱 모두 −1.4 ~ −1.7% cycle이었다. streamcluster를 추가하고, 74.5 °C 말고 다른 한계에서도 같은 비율인지 확인한다. 팀 GDVFS 대비 "같은 온도에서 더 빠름"이라는 비교의 근거가 된다.
 3. **하위 블록 해상도의 기준선부터 정하기 (1c):** `table_subsearch.md`의 탐색 결과는 다음과 같다. int ALU·complex ALU·IQ 조각에 +0.2 mm²/tile만 주어도 S 대비 −1.0 ~ −1.5 K다. +0.5 mm²면 −1.8 ~ −2.4 K다(corr, 두 순서, 두 bus 배분, r0.10/0.14 모두).
    - 다만 이 기준(S)은 팀 block floorplan보다 1.7–3.0 K 뜨겁다. 그래서 이 숫자는 "block 모델이 보지 못하던 열점을 지운다"는 뜻이다.
    - 팀 보고서 기준(block 모델)과 비교하려면 먼저 하위 블록 floorplan을 기준선으로 쓸지 정해야 한다. 근거는 McPAT 하위 면적, bus 위치, 조각 순서다.
