@@ -54,7 +54,31 @@
   "recovery_pct": 17.81151204672692
  },
  "freqmine": {
-  "cycles_hf_base": 57102709
+  "cycles_hf_base": 57102709,
+  "team": {
+   "cycles": 61995109,
+   "records": 620,
+   "low_pct": 61.71370967741935,
+   "mean_peak_c": 74.67519354838711,
+   "max_peak_c": 74.84000000000003,
+   "emu_low_pct": 48.82880910683012,
+   "emu_stretch_mean_pct": 16.093244131629937,
+   "emu_stretch_max_pct": 32.90078154684126,
+   "d_cycles_vs_hf_base_pct": 8.56771961554399
+  },
+  "A10g": {
+   "cycles": 60935305,
+   "records": 610,
+   "low_pct": 49.09836065573771,
+   "mean_peak_c": 74.6619180327869,
+   "max_peak_c": 74.84000000000003,
+   "emu_low_pct": 39.51401050788091,
+   "emu_stretch_mean_pct": 13.023226028958689,
+   "emu_stretch_max_pct": 32.90078154684126,
+   "d_cycles_vs_hf_base_pct": 6.711758631276155
+  },
+  "A10g_vs_team_pct": -1.709496147510603,
+  "recovery_pct": 21.662251655629138
  },
  "bodytrack": {
   "cycles_hf_base": 72072015
