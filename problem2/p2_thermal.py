@@ -37,6 +37,7 @@ import xml.etree.ElementTree as ET
 from problem1.gem5_to_mcpat import require, write_json
 from problem1.mcpat_to_hotspot import sections, validate_floorplan, read_temperatures
 from problem2.p2_energy import core_parts, interval_inputs, predict, read_stats, run_all, BANKS, PARTS
+from problem2.l2_gate_policy import L2_WAY_LEAK
 from problem2.p2_mcpat import convert, dump_range
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -59,6 +60,23 @@ FG_POINT = (1200, 0.76)
 FG_EVENT = 0.4755
 FG_SWITCH_J = 8e-9
 WAY_LEAK = (1 - 0.6128) / 8
+# Drowsy lines (plan, drowsy LLC lines, 2026-12-05/06): a sleeping LLC or private-L2
+# line keeps its data at DROWSY_R of its data-array leakage and its tag stays awake; a
+# wake costs DROWSY_WAKE_J of dynamic energy in its bank or L2. CACTI-P in McPAT with
+# the llc_vdd/pg.xml input (power_gating 1, 22 nm, 1.12 V; p2check/units/wake_run): the
+# cell retention voltage Vcc_min 0.48 V over Vdd 1.12 V, and the cell wake energy of the
+# LLC bank and of the private L2 (both 0.177462 nJ; it wakes a subarray, so it is an
+# upper bound for one line). The private L2's tag share as TAG_SHARE.
+DROWSY_R = 0.48 / 1.12
+DROWSY_WAKE_J = 0.177462e-9
+L2_TAG_BITS = 48 - 6 - 9 + 4     # physical address - offset - set index (512 sets) + state bits
+L2_TAG_SHARE = L2_TAG_BITS / (L2_TAG_BITS + 512)
+# Line gating (gem5 patches/line_gate, 2026-12-09; waffle.json llc_gate_off, l2_gate_off, llc_gate_ups,
+# l2_gate_ups): the data cells of an LLC or private-L2 line that holds no block are off. They leak nothing,
+# as the cells of a gated way (WAY_LEAK), and the tag stays on, as a sleeping line's. A power-up costs
+# GATE_WAKE_J of dynamic energy in its bank or L2: the CACTI-P cell wake energy with the supply swing Vdd
+# instead of Vdd - Vcc_min (energy = C x Vdd x V_delta, cacti/powergating.cc).
+GATE_WAKE_J = DROWSY_WAKE_J * 1.12 / (1.12 - 0.48)
 # Core parts inside a tile's core rectangle, bottom row (next to the LLC bank)
 # to top row. Our assumption: McPAT gives no placement (plan section 6, 2026-11-27).
 ROWS = [['l2', 'lsu'], ['mmu', 'exu', 'ren'], ['ifu', 'rest']]
@@ -213,12 +231,18 @@ def read_ttrace(path, names):
     return [{n: float(r[head.index(n)]) for n in names} for r in lines[1:]]
 
 
-def interval_power(dynamic, routers, bank_on, table, temps, levels=None, tables=None, fg=None, ways_off=None):
+def interval_power(dynamic, routers, bank_on, table, temps, levels=None, tables=None, fg=None, ways_off=None,
+                   l2_ways_off=None, llc_sleeping=None, l2_sleeping=None, llc_off=None, l2_off=None):
     """Block power (W) for one interval: dynamic + leakage at the block temperature.
     levels/tables (step 6): core i takes its leakage from tables[levels[i]].
     fg (step 8): (leakage table at the FG-DVFS voltage, per-core shares as in
     fg_scale); a core's leakage is mixed by its time shares, half-way in a ramp.
-    ways_off (step 8): gated ways per bank."""
+    ways_off (step 8): gated ways per bank. l2_ways_off: gated ways per private
+    L2 (an 8-way L2 loses L2_WAY_LEAK of its leakage per gated way, up to 4).
+    llc_sleeping, l2_sleeping: sleeping (drowsy) blocks per bank / private L2 in
+    way equivalents; each removes 1 - DROWSY_R of a way's data-array leakage.
+    llc_off, l2_off: lines that are off (line gating) per bank / private L2 in way
+    equivalents; each removes a way's data-array leakage."""
     power = {}
     total_act = sum(routers) or 1.0
     for i in range(BANKS):
@@ -229,10 +253,22 @@ def interval_power(dynamic, routers, bank_on, table, temps, levels=None, tables=
             leak = leak_at(core_table, b, temps[b])
             if low or ramp:
                 leak += (low + ramp / 2) * (leak_at(fg[0], b, temps[b]) - leak)
+            if u == 'l2':
+                base = leak
+                if l2_ways_off:
+                    leak *= 1 - L2_WAY_LEAK * l2_ways_off[i]
+                if l2_sleeping:
+                    leak -= base * L2_WAY_LEAK * (1 - L2_TAG_SHARE) * (1 - DROWSY_R) * l2_sleeping[i]
+                if l2_off:
+                    leak -= base * L2_WAY_LEAK * (1 - L2_TAG_SHARE) * l2_off[i]
             power[b] = dynamic[b] + leak
-        leak = leak_at(table, f'llc{i}', temps[f'llc{i}'])
+        base = leak = leak_at(table, f'llc{i}', temps[f'llc{i}'])
         if ways_off:
             leak *= 1 - WAY_LEAK * ways_off[i]
+        if llc_sleeping:
+            leak -= base * WAY_LEAK * (1 - TAG_SHARE) * (1 - DROWSY_R) * llc_sleeping[i]
+        if llc_off:
+            leak -= base * WAY_LEAK * (1 - TAG_SHARE) * llc_off[i]
         power[f'llc{i}'] = dynamic[f'llc{i}'] + (leak if bank_on[i] else leak * table['tag_share'])
         # NoC dynamic is split by each router's crossbar traversals (D4).
         power[f'router{i}'] = dynamic['noc'] * routers[i] / total_act + leak_at(table, f'router{i}', temps[f'router{i}'])
@@ -283,6 +319,16 @@ def bank_states(run, dumps):
     return {d: [s != 2 for s in starts[d]] for d in dumps}
 
 
+def drowsy_wake_power(power, llc_wakes, l2_wakes, interval_s, joule=DROWSY_WAKE_J):
+    """Drowsy lines: a record's wakes (waffle.json llc_wakes, l2_wakes) as dynamic
+    power of their LLC bank and private L2, DROWSY_WAKE_J each. Line gating: the
+    record's power-ups (llc_gate_ups, l2_gate_ups) in the same way, joule = GATE_WAKE_J."""
+    for i, n in enumerate(llc_wakes or []):
+        power[f'llc{i}'] += n * joule / interval_s
+    for i, n in enumerate(l2_wakes or []):
+        power[f'core{i}_l2'] += n * joule / interval_s
+
+
 def run(run_dir, work, dumps, energy_work, max_passes=10, tol=0.02):
     # tol: HotSpot prints temperatures in 0.01 K steps, so allow two steps.
     work.mkdir(parents=True, exist_ok=True)
@@ -300,7 +346,11 @@ def run(run_dir, work, dumps, energy_work, max_passes=10, tol=0.02):
     # WaFFLe runs (step 8): FG-DVFS shares and gated ways from waffle.json, as in Stepper.step.
     path = Path(run_dir) / 'waffle.json'
     waffle = json.load(open(path)) if path.exists() else {}
-    fg, ways = waffle.get('fg'), waffle.get('ways_off')
+    fg, ways, l2_ways = waffle.get('fg'), waffle.get('ways_off'), waffle.get('l2_ways_off')
+    sleep, l2_sleep = waffle.get('llc_sleeping'), waffle.get('l2_sleeping')
+    wakes, l2_wakes = waffle.get('llc_wakes'), waffle.get('l2_wakes')
+    off, l2_off = waffle.get('llc_gate_off'), waffle.get('l2_gate_off')
+    ups, l2_ups = waffle.get('llc_gate_ups'), waffle.get('l2_gate_ups')
     fg_table = json.load(open(energy_work / 'leakage_fg' / 'leakage.json')) if fg else None
     dynamic = {d: predict(model, inputs[d][1], fg_scale(fg[d]) if fg else None) for d in dumps}
     routers = {d: [r['crossbar_activity'] for r in norms[d]['routers']] for d in dumps}
@@ -308,9 +358,13 @@ def run(run_dir, work, dumps, energy_work, max_passes=10, tol=0.02):
 
     def power_of(d, t):
         power = interval_power(dynamic[d], routers[d], on[d], table, t, fg=fg and (fg_table, fg[d]),
-                               ways_off=ways and ways[d])
+                               ways_off=ways and ways[d], l2_ways_off=l2_ways and l2_ways[d],
+                               llc_sleeping=sleep and sleep[d], l2_sleeping=l2_sleep and l2_sleep[d],
+                               llc_off=off and off[d], l2_off=l2_off and l2_off[d])
         for i, share in enumerate(fg[d] if fg else []):
             power[f'core{i}_rest'] += share[4] * FG_SWITCH_J / interval_s
+        drowsy_wake_power(power, wakes and wakes[d], l2_wakes and l2_wakes[d], interval_s)
+        drowsy_wake_power(power, ups and ups[d], l2_ups and l2_ups[d], interval_s, GATE_WAKE_J)
         return power
     temps = [{n: 350.0 for n in names} for _ in dumps]      # McPAT reference temperature as first guess
     history = []
@@ -331,6 +385,8 @@ def run(run_dir, work, dumps, energy_work, max_passes=10, tol=0.02):
     rows = [power_of(d, t) for d, t in zip(dumps, temps)]
     result = {'dumps': dumps, 'interval_s': interval_s, 'blocks': names, 'passes': history,
               'power_w': [[r[n] for n in names] for r in rows], 'temperature_k': [[t[n] for n in names] for t in temps]}
+    if sleep or l2_sleep:
+        result['drowsy_r'] = DROWSY_R
     write_json(work / 'thermal.json', result)
     for d, r, t in zip(dumps, rows, temps):
         core = [v for n, v in t.items() if n.startswith('core')]
@@ -398,18 +454,26 @@ class Stepper:
         self.temps = read_temperatures(work / 'start.steady', self.names)
         self.rows, self.temperatures, self.levels = [], [], []
         self.energy_work, self.interval_s, self.fg_table = energy_work, interval_s, None
+        self.drowsy = False     # thermal.json gets drowsy_r only for runs with sleeping lines
 
-    def step(self, stats, routers, bank_on, levels, fg=None, ways_off=None):
-        """fg, ways_off (step 8, WaFFLe): see fg_scale and interval_power."""
+    def step(self, stats, routers, bank_on, levels, fg=None, ways_off=None, l2_ways_off=None, llc_sleeping=None,
+             l2_sleeping=None, llc_wakes=None, l2_wakes=None, llc_off=None, l2_off=None, llc_ups=None,
+             l2_ups=None):
+        """fg, ways_off (step 8, WaFFLe), l2_ways_off, llc_sleeping, l2_sleeping, llc_off, l2_off:
+        see fg_scale and interval_power; llc_wakes, l2_wakes, llc_ups, l2_ups: drowsy_wake_power."""
         scale = scale_for(levels)
         if fg:
             scale.update(fg_scale(fg))
             self.fg_table = self.fg_table or json.load(open(self.energy_work / 'leakage_fg' / 'leakage.json'))
         dynamic = predict(self.model, stats, scale)
         power = interval_power(dynamic, routers, bank_on, self.tables[0], self.temps, levels, self.tables,
-                               fg and (self.fg_table, fg), ways_off)
+                               fg and (self.fg_table, fg), ways_off, l2_ways_off, llc_sleeping, l2_sleeping,
+                               llc_off, l2_off)
+        self.drowsy = self.drowsy or bool(llc_sleeping or l2_sleeping)
         for i, share in enumerate(fg or []):
             power[f'core{i}_rest'] += share[4] * FG_SWITCH_J / self.interval_s     # regulator loss: our placement
+        drowsy_wake_power(power, llc_wakes, l2_wakes, self.interval_s)
+        drowsy_wake_power(power, llc_ups, l2_ups, self.interval_s, GATE_WAKE_J)
         self.rows.append([power[n] for n in self.names])
         self.levels.append(list(levels))
         write_ptrace(self.work / 'step.ptrace', self.names, self.rows[-1:])
@@ -421,16 +485,20 @@ class Stepper:
 
     def save(self, dumps):
         write_ptrace(self.work / 'steps.ptrace', self.names, self.rows)
-        write_json(self.work / 'thermal.json', {
-            'method': 'explicit', 'dumps': dumps, 'blocks': self.names, 'levels': self.levels,
-            'power_w': self.rows, 'temperature_k': self.temperatures})
+        result = {'method': 'explicit', 'dumps': dumps, 'blocks': self.names, 'levels': self.levels,
+                  'power_w': self.rows, 'temperature_k': self.temperatures}
+        if self.drowsy:
+            result['drowsy_r'] = DROWSY_R
+        write_json(self.work / 'thermal.json', result)
 
 
 def replay(run_dir, work, dumps, energy_work, start_steady):
     """The Stepper over a finished run. Levels come from gdvfs.json (all
     nominal without it), bank states from bank_starts(), FG-DVFS shares and
     gated ways from waffle.json ({'fg': per record and core, 'ways_off': per
-    record and bank}; either may be missing)."""
+    record and bank}, the drowsy lines' 'llc_sleeping', 'l2_sleeping', 'llc_wakes' and
+    'l2_wakes', and the line gating's 'llc_gate_off', 'l2_gate_off', 'llc_gate_ups' and
+    'l2_gate_ups'; any may be missing)."""
     inputs = interval_inputs(run_dir, work / 'inputs', dumps)
     norms = {d: json.load(open(work / 'inputs' / f'dump{d}' / 'normalized.json')) for d in dumps}
     seconds = {round(norms[d]['seconds'], 15) for d in dumps}
@@ -440,11 +508,17 @@ def replay(run_dir, work, dumps, energy_work, start_steady):
     on = bank_states(run_dir, dumps)
     path = Path(run_dir) / 'waffle.json'
     waffle = json.load(open(path)) if path.exists() else {}
-    fg, ways = waffle.get('fg'), waffle.get('ways_off')
+    fg, ways, l2_ways = waffle.get('fg'), waffle.get('ways_off'), waffle.get('l2_ways_off')
+    sleep, l2_sleep = waffle.get('llc_sleeping'), waffle.get('l2_sleeping')
+    wakes, l2_wakes = waffle.get('llc_wakes'), waffle.get('l2_wakes')
+    off, l2_off = waffle.get('llc_gate_off'), waffle.get('l2_gate_off')
+    ups, l2_ups = waffle.get('llc_gate_ups'), waffle.get('l2_gate_ups')
     stepper = Stepper(work, energy_work, start_steady, seconds.pop())
     for d in dumps:
         stepper.step(inputs[d][1], [r['crossbar_activity'] for r in norms[d]['routers']], on[d], levels[d],
-                     fg and fg[d], ways and ways[d])
+                     fg and fg[d], ways and ways[d], l2_ways and l2_ways[d], sleep and sleep[d],
+                     l2_sleep and l2_sleep[d], wakes and wakes[d], l2_wakes and l2_wakes[d],
+                     off and off[d], l2_off and l2_off[d], ups and ups[d], l2_ups and l2_ups[d])
     stepper.save(dumps)
     core = [i for i, n in enumerate(stepper.names) if n.startswith('core')]
     peak = max(max(t[i] for i in core) for t in stepper.temperatures)

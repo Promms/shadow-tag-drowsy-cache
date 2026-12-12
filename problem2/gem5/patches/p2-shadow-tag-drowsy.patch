@@ -1,0 +1,2318 @@
+diff --git a/configs/ruby/MESI_Three_Level.py b/configs/ruby/MESI_Three_Level.py
+index 86f2ec6..bbb2a2d 100644
+--- a/configs/ruby/MESI_Three_Level.py
++++ b/configs/ruby/MESI_Three_Level.py
+@@ -224,6 +224,7 @@ def create_system(
+             l1_cntrl.requestFromL2.in_port = ruby_system.network.out_port
+             l1_cntrl.responseFromL2 = MessageBuffer()
+             l1_cntrl.responseFromL2.in_port = ruby_system.network.out_port
++            l1_cntrl.gateQueue = MessageBuffer()
+ 
+         for j in range(num_l2caches_per_cluster):
+             l2_cache = L2Cache(
+diff --git a/configs/ruby/MESI_Three_Level_HTM.py b/configs/ruby/MESI_Three_Level_HTM.py
+index d299c2e..61023a8 100644
+--- a/configs/ruby/MESI_Three_Level_HTM.py
++++ b/configs/ruby/MESI_Three_Level_HTM.py
+@@ -224,6 +224,7 @@ def create_system(
+             l1_cntrl.requestFromL2.in_port = ruby_system.network.out_port
+             l1_cntrl.responseFromL2 = MessageBuffer()
+             l1_cntrl.responseFromL2.in_port = ruby_system.network.out_port
++            l1_cntrl.gateQueue = MessageBuffer()
+ 
+         for j in range(num_l2caches_per_cluster):
+             l2_cache = L2Cache(
+diff --git a/src/mem/ruby/SConscript b/src/mem/ruby/SConscript
+index adbb429..e394398 100644
+--- a/src/mem/ruby/SConscript
++++ b/src/mem/ruby/SConscript
+@@ -109,6 +109,7 @@ MakeInclude('common/WriteMask.hh')
+ MakeInclude('network/MessageBuffer.hh')
+ MakeInclude('structures/BankPowerMsg.hh')
+ MakeInclude('structures/BankPowerPort.hh')
++MakeInclude('structures/L2GatePort.hh')
+ MakeInclude('structures/CacheMemory.hh')
+ MakeInclude('structures/DirectoryMemory.hh')
+ MakeInclude('structures/PerfectCacheMemory.hh')
+diff --git a/src/mem/ruby/protocol/MESI_Three_Level-L1cache.sm b/src/mem/ruby/protocol/MESI_Three_Level-L1cache.sm
+index ff34871..9630c8f 100644
+--- a/src/mem/ruby/protocol/MESI_Three_Level-L1cache.sm
++++ b/src/mem/ruby/protocol/MESI_Three_Level-L1cache.sm
+@@ -67,6 +67,10 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+    MessageBuffer * responseFromL2, network="From", virtual_network="1",
+         vnet_type="response";
+ 
++   // Evictions for the way gating of this cache
++   // (mem/ruby/structures/L2GatePort.hh)
++   MessageBuffer * gateQueue;
++
+ {
+   // STATES
+   state_declaration(State, desc="Cache states", default="L1Cache_State_I") {
+@@ -121,6 +125,10 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+     L0_Invalidate_Else, desc="Invalidate line in L0, due to another cache's requirements";
+     L1_Replacement,     desc="Invalidate line in this cache (L1), due to another cache's requirements";
+ 
++    // Way gating
++    Gate_Wait,  desc="A block of a closing way is busy, retry";
++    Gate_Done,  desc="A block of a closing way is gone";
++
+     // other requests
+     Fwd_GETX,   desc="GETX from other processor";
+     Fwd_GETS,   desc="GETS from other processor";
+@@ -177,10 +185,12 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   }
+ 
+   TBETable TBEs, template="<L1Cache_TBE>", constructor="m_number_of_TBEs";
++  L2GatePort l2Gate, constructor="m_version, m_cache_ptr, m_gateQueue_ptr, this, m_ruby_system, [](AbstractCacheEntry *e) { L1Cache_State s = static_cast<L1Cache_Entry *>(e)->m_CacheState; return s == L1Cache_State_S || s == L1Cache_State_SS || s == L1Cache_State_E || s == L1Cache_State_EE || s == L1Cache_State_M || s == L1Cache_State_MM; }";
+ 
+   int l2_select_low_bit, default="m_ruby_system->getBlockSizeBits()";
+ 
+   Tick clockEdge();
++  Tick cyclesToTicks(Cycles c);
+   Cycles ticksToCycles(Tick t);
+   void set_cache_entry(AbstractCacheEntry a);
+   void unset_cache_entry();
+@@ -418,6 +428,8 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+                             in_msg.addr, cache_entry, tbe);
+                 } else {
+                     // No room in the L1, so we need to make room in the L1
++                    // (P2 line gating: the line that is freed stays on)
++                    cache.gateWant(in_msg.addr);
+                     Addr victim := cache.cacheProbe(in_msg.addr);
+                     Entry victim_entry := getCacheEntry(victim);
+                     TBE victim_tbe := TBEs[victim];
+@@ -436,6 +448,33 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+     }
+   }
+ 
++  // Evictions for the way gating. Declared last: SLICC serves in_ports in
++  // declaration order, and busy blocks here are retried many times. The
++  // message stays at the head until the block has left the closing way.
++  in_port(gateIn, BankPowerMsg, gateQueue, rank = 3) {
++    if (gateIn.isReady(clockEdge())) {
++      peek(gateIn, BankPowerMsg) {
++        Entry cache_entry := getCacheEntry(in_msg.addr);
++        TBE tbe := TBEs[in_msg.addr];
++        if (l2Gate.gateAction(in_msg.addr) == 0) {
++          trigger(Event:Gate_Done, in_msg.addr, cache_entry, tbe);
++        } else if (is_valid(tbe)) {
++          trigger(Event:Gate_Wait, in_msg.addr, cache_entry, tbe);
++        } else if (cache_entry.CacheState == State:S ||
++                   cache_entry.CacheState == State:E ||
++                   cache_entry.CacheState == State:M) {
++          trigger(Event:L0_Invalidate_Own, in_msg.addr, cache_entry, tbe);
++        } else if (cache_entry.CacheState == State:SS ||
++                   cache_entry.CacheState == State:EE ||
++                   cache_entry.CacheState == State:MM) {
++          trigger(Event:L1_Replacement, in_msg.addr, cache_entry, tbe);
++        } else {
++          trigger(Event:Gate_Wait, in_msg.addr, cache_entry, tbe);
++        }
++      }
++    }
++  }
++
+   // ACTIONS
+   action(a_issueGETS, "a", desc="Issue GETS") {
+     peek(messageBufferFromL0_in, CoherenceMsg) {
+@@ -491,7 +530,7 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+ 
+   action(d_sendDataToRequestor, "d", desc="send data to requestor") {
+     peek(requestNetwork_in, RequestMsg) {
+-      enqueue(responseNetwork_out, ResponseMsg, l1_response_latency) {
++      enqueue(responseNetwork_out, ResponseMsg, l1_response_latency + cache.drowsyData(address, 4)) {
+         assert(is_valid(cache_entry));
+         out_msg.addr := address;
+         out_msg.Type := CoherenceResponseType:DATA;
+@@ -506,7 +545,7 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   }
+ 
+   action(d2_sendDataToL2, "d2", desc="send data to the L2 cache because of M downgrade") {
+-    enqueue(responseNetwork_out, ResponseMsg, l1_response_latency) {
++    enqueue(responseNetwork_out, ResponseMsg, l1_response_latency + cache.drowsyData(address, 4)) {
+       assert(is_valid(cache_entry));
+       out_msg.addr := address;
+       out_msg.Type := CoherenceResponseType:DATA;
+@@ -562,7 +601,7 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   }
+ 
+   action(f_sendDataToL2, "f", desc="send data to the L2 cache") {
+-    enqueue(responseNetwork_out, ResponseMsg, l1_response_latency) {
++    enqueue(responseNetwork_out, ResponseMsg, l1_response_latency + cache.drowsyData(address, 5)) {
+       assert(is_valid(cache_entry));
+       out_msg.addr := address;
+       out_msg.Type := CoherenceResponseType:DATA;
+@@ -604,7 +643,7 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   }
+ 
+   action(forward_eviction_to_L0_own, "\cc", desc="sends (own) eviction information to the processor") {
+-      enqueue(bufferToL0_out, CoherenceMsg, l1_request_latency) {
++      enqueue(bufferToL0_out, CoherenceMsg, l2Gate.toL0(l1_request_latency)) {
+           out_msg.addr := address;
+           out_msg.Class := CoherenceClass:INV_OWN;
+           out_msg.Sender := machineID;
+@@ -614,7 +653,7 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   }
+ 
+   action(forward_eviction_to_L0_else, "\cce", desc="sends (else) eviction information to the processor") {
+-      enqueue(bufferToL0_out, CoherenceMsg, l1_request_latency) {
++      enqueue(bufferToL0_out, CoherenceMsg, l2Gate.toL0(l1_request_latency)) {
+           out_msg.addr := address;
+           out_msg.Class := CoherenceClass:INV_ELSE;
+           out_msg.Sender := machineID;
+@@ -624,7 +663,7 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   }
+ 
+   action(g_issuePUTX, "g", desc="send data to the L2 cache") {
+-    enqueue(requestNetwork_out, RequestMsg, l1_response_latency) {
++    enqueue(requestNetwork_out, RequestMsg, l1_response_latency + cache.drowsyData(address, 2)) {
+       assert(is_valid(cache_entry));
+       out_msg.addr := address;
+       out_msg.Type := CoherenceRequestType:PUTX;
+@@ -710,7 +749,7 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   }
+ 
+   action(f_sendFlushAckToL0, "fa", desc="send flush ack to L0") {
+-    enqueue(bufferToL0_out, CoherenceMsg, l1_response_latency) {
++    enqueue(bufferToL0_out, CoherenceMsg, l2Gate.toL0(l1_response_latency)) {
+       out_msg.addr := address;
+       out_msg.Class := CoherenceClass:FLUSH_ACK;
+       out_msg.Dest := createMachineID(MachineType:L0Cache, version);
+@@ -749,7 +788,7 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   }
+ 
+   action(f_fwdFlushDataReqToL0, "ffd", desc="forward flush data request to L0") {
+-    enqueue(bufferToL0_out, CoherenceMsg, l1_request_latency) {
++    enqueue(bufferToL0_out, CoherenceMsg, l2Gate.toL0(l1_request_latency)) {
+       out_msg.addr := address;
+       out_msg.Class := CoherenceClass:FLUSH_DATA;
+       out_msg.Dest := createMachineID(MachineType:L0Cache, version);
+@@ -757,7 +796,23 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   }
+ 
+   action(h_data_to_l0, "h", desc="If not prefetch, send data to the L0 cache.") {
+-      enqueue(bufferToL0_out, CoherenceMsg, l1_response_latency) {
++      enqueue(bufferToL0_out, CoherenceMsg, l2Gate.toL0(l1_response_latency + cache.gateWait(address) + cache.drowsyData(address, 1))) {
++          assert(is_valid(cache_entry));
++
++          out_msg.addr := address;
++          out_msg.Class := CoherenceClass:DATA;
++          out_msg.Sender := machineID;
++          out_msg.Dest := createMachineID(MachineType:L0Cache, version);
++          out_msg.DataBlk := cache_entry.DataBlk;
++          cache.recordRequestType(CacheRequestType:DataArrayRead, address);
++          out_msg.MessageSize := MessageSizeType:Response_Data;
++      }
++
++      cache.setMRU(address);
++  }
++
++  action(hw_data_to_l0, "hw", desc="h_data_to_l0 for a hit: drowsy wake (l2Gate.wakeCycles)") {
++      enqueue(bufferToL0_out, CoherenceMsg, l2Gate.toL0(l1_response_latency + l2Gate.wakeCycles(address))) {
+           assert(is_valid(cache_entry));
+ 
+           out_msg.addr := address;
+@@ -773,7 +828,26 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   }
+ 
+   action(hh_xdata_to_l0, "\h", desc="If not prefetch, notify sequencer that store completed.") {
+-      enqueue(bufferToL0_out, CoherenceMsg, l1_response_latency) {
++      enqueue(bufferToL0_out, CoherenceMsg, l2Gate.toL0(l1_response_latency + cache.gateWait(address) + cache.drowsyData(address, 1))) {
++          assert(is_valid(cache_entry));
++
++          out_msg.addr := address;
++          out_msg.Class := CoherenceClass:DATA_EXCLUSIVE;
++          out_msg.Sender := machineID;
++          out_msg.Dest := createMachineID(MachineType:L0Cache, version);
++          out_msg.DataBlk := cache_entry.DataBlk;
++          cache.recordRequestType(CacheRequestType:DataArrayRead, address);
++          out_msg.Dirty := cache_entry.Dirty;
++          out_msg.MessageSize := MessageSizeType:Response_Data;
++
++          //cache_entry.Dirty := true;
++      }
++
++      cache.setMRU(address);
++  }
++
++  action(hhw_xdata_to_l0, "hxw", desc="hh_xdata_to_l0 for a hit: drowsy wake (l2Gate.wakeCycles)") {
++      enqueue(bufferToL0_out, CoherenceMsg, l2Gate.toL0(l1_response_latency + l2Gate.wakeCycles(address))) {
+           assert(is_valid(cache_entry));
+ 
+           out_msg.addr := address;
+@@ -792,7 +866,7 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   }
+ 
+   action(h_stale_data_to_l0, "hs", desc="If not prefetch, send data to the L0 cache.") {
+-      enqueue(bufferToL0_out, CoherenceMsg, l1_response_latency) {
++      enqueue(bufferToL0_out, CoherenceMsg, l2Gate.toL0(l1_response_latency)) {
+           assert(is_valid(cache_entry));
+ 
+           out_msg.addr := address;
+@@ -847,6 +921,7 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+     peek(messageBufferFromL0_in, CoherenceMsg) {
+       assert(is_valid(cache_entry));
+       if (in_msg.Dirty) {
++          cache.drowsyAccess(address, 6);
+           cache_entry.DataBlk := in_msg.DataBlk;
+           cache.recordRequestType(CacheRequestType:DataArrayWrite, address);
+           cache_entry.Dirty := in_msg.Dirty;
+@@ -867,6 +942,7 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+     peek(messageBufferFromL0_in, CoherenceMsg) {
+       assert(is_valid(cache_entry));
+       if (in_msg.Dirty) {
++          cache.drowsyAccess(address, 7);
+           cache_entry.DataBlk := in_msg.DataBlk;
+           cache.recordRequestType(CacheRequestType:DataArrayWrite, address);
+           cache_entry.Dirty := in_msg.Dirty;
+@@ -910,12 +986,38 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+     wakeUpAllBuffers(address);
+   }
+ 
++  action(dzw_drowsyWrite, "dzw", desc="Drowsy lines (drowsy_all): fill data written before the acks are in") {
++    cache.drowsyAccess(address, 8);
++  }
++
++  action(dzf_drowsyFill, "dzf", desc="Drowsy lines (drowsy_all): an upgrade is issued, the line powers up for its response") {
++    cache.drowsyFill(address);
++  }
++
++  action(dw_drowsyTouch, "bdw", desc="Drowsy lines: the request found its block (before the MRU update)") {
++    l2Gate.drowsyTouch(address);
++  }
++
+   action(uu_profileMiss, "\um", desc="Profile the demand miss") {
+     cache.profileDemandMiss();
++    l2Gate.shadowAccess(address);
+   }
+ 
+   action(uu_profileHit, "\uh", desc="Profile the demand hit") {
+     cache.profileDemandHit();
++    l2Gate.shadowAccess(address);
++  }
++
++  action(gw_recycleGateQueue, "gw", desc="Retry a way-gating eviction of a busy block") {
++    gateIn.recycle(clockEdge(), cyclesToTicks(recycle_latency));
++  }
++
++  action(gd_gateDone, "gd", desc="Tell the way-gating controller an eviction is done") {
++    l2Gate.gateDone();
++  }
++
++  action(gp_popGateQueue, "gp", desc="Pop the way-gating queue") {
++    gateIn.dequeue(clockEdge());
+   }
+ 
+ 
+@@ -958,12 +1060,15 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+ 
+   // Transitions from Shared
+   transition({S,SS}, Load, S) {
+-    h_data_to_l0;
++    dw_drowsyTouch;
++    hw_data_to_l0;
+     uu_profileHit;
+     k_popL0RequestQueue;
+   }
+ 
+   transition({S,SS}, Store, SM) {
++    dw_drowsyTouch;
++    dzf_drowsyFill;
+     i_allocateTBE;
+     c_issueUPGRADE;
+     uu_profileMiss;
+@@ -991,7 +1096,8 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   // Transitions from Exclusive
+ 
+   transition({EE,MM}, Store, M) {
+-    hh_xdata_to_l0;
++    dw_drowsyTouch;
++    hhw_xdata_to_l0;
+     uu_profileHit;
+     k_popL0RequestQueue;
+   }
+@@ -1151,6 +1257,7 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+ 
+   transition(IM, Data, SM) {
+     u_writeDataFromL2Response;
++    dzw_drowsyWrite;
+     q_updateAckCount;
+     o_popL2ResponseQueue;
+   }
+@@ -1242,7 +1349,8 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   // If a transaction has aborted, the L0 could re-request
+   // data which is in E or EE state in L1.
+   transition({EE,E}, Load, E) {
+-    hh_xdata_to_l0;
++    dw_drowsyTouch;
++    hhw_xdata_to_l0;
+     uu_profileHit;
+     k_popL0RequestQueue;
+   }
+@@ -1250,7 +1358,8 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   // If a transaction has aborted, the L0 could re-request
+   // data which is in M or MM state in L1.
+   transition({MM,M}, Load, M) {
+-    hh_xdata_to_l0;
++    dw_drowsyTouch;
++    hhw_xdata_to_l0;
+     uu_profileHit;
+     k_popL0RequestQueue;
+   }
+@@ -1258,7 +1367,8 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+   // If a transaction has aborted, the L0 could re-request
+   // data which is in M state in L1.
+   transition({E,M}, Store, M) {
+-    hh_xdata_to_l0;
++    dw_drowsyTouch;
++    hhw_xdata_to_l0;
+     uu_profileHit;
+     k_popL0RequestQueue;
+   }
+@@ -1334,4 +1444,18 @@ machine(MachineType:L1Cache, "MESI Directory L1 Cache CMP")
+     k_popL0RequestQueue;
+     kd_wakeUpDependents;
+   }
++
++  // Way gating
++  transition({I, S, SS, E, EE, M, MM, IS, IM, SM, IS_I, M_I, SINK_WB_ACK,
++              S_IL0, E_IL0, M_IL0, MM_IL0, SM_IL0, I_F, V_F, D_F},
++             Gate_Done) {
++    gd_gateDone;
++    gp_popGateQueue;
++  }
++
++  transition({I, S, SS, E, EE, M, MM, IS, IM, SM, IS_I, M_I, SINK_WB_ACK,
++              S_IL0, E_IL0, M_IL0, MM_IL0, SM_IL0, I_F, V_F, D_F},
++             Gate_Wait) {
++    gw_recycleGateQueue;
++  }
+ }
+diff --git a/src/mem/ruby/protocol/MESI_Two_Level-L2cache.sm b/src/mem/ruby/protocol/MESI_Two_Level-L2cache.sm
+index b70bad8..2d54df3 100644
+--- a/src/mem/ruby/protocol/MESI_Two_Level-L2cache.sm
++++ b/src/mem/ruby/protocol/MESI_Two_Level-L2cache.sm
+@@ -512,6 +512,8 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+                     in_msg.addr, cache_entry, tbe);
+           } else {
+             // No room in the L2, so we need to make room before handling the request
++            // (P2 line gating: the line that is freed stays on)
++            L2cache.gateWant(in_msg.addr);
+             Addr victim := L2cache.cacheProbe(in_msg.addr);
+             Entry L2cache_entry := getCacheEntry(victim);
+             if (isDirty(L2cache_entry)) {
+@@ -596,7 +598,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+   }
+ 
+   action(c_exclusiveReplacement, "c", desc="Send data to memory") {
+-    enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
++    enqueue(responseL2Network_out, ResponseMsg, l2_response_latency + L2cache.drowsyData(address, 2)) {
+       assert(is_valid(cache_entry));
+       out_msg.addr := address;
+       out_msg.Type := CoherenceResponseType:MEMORY_DATA;
+@@ -634,7 +636,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+ 
+   action(d_sendDataToRequestor, "d", desc="Send data from cache to reqeustor") {
+     peek(L1RequestL2Network_in, RequestMsg) {
+-      enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
++      enqueue(responseL2Network_out, ResponseMsg, l2_response_latency + bankPower.wakeCycles(address)) {
+         assert(is_valid(cache_entry));
+         out_msg.addr := address;
+         out_msg.Type := CoherenceResponseType:DATA;
+@@ -654,7 +656,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+ 
+   action(dd_sendExclusiveDataToRequestor, "dd", desc="Send data from cache to reqeustor") {
+     peek(L1RequestL2Network_in, RequestMsg) {
+-      enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
++      enqueue(responseL2Network_out, ResponseMsg, l2_response_latency + bankPower.wakeCycles(address)) {
+         assert(is_valid(cache_entry));
+         out_msg.addr := address;
+         out_msg.Type := CoherenceResponseType:DATA_EXCLUSIVE;
+@@ -674,7 +676,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+ 
+   action(ds_sendSharedDataToRequestor, "ds", desc="Send data from cache to reqeustor") {
+     peek(L1RequestL2Network_in, RequestMsg) {
+-      enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
++      enqueue(responseL2Network_out, ResponseMsg, l2_response_latency + bankPower.wakeCycles(address)) {
+         assert(is_valid(cache_entry));
+         out_msg.addr := address;
+         out_msg.Type := CoherenceResponseType:DATA;
+@@ -691,7 +693,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+   action(e_sendDataToGetSRequestors, "e", desc="Send data from cache to all GetS IDs") {
+     assert(is_valid(tbe));
+     assert(tbe.L1_GetS_IDs.count() > 0);
+-    enqueue(responseL2Network_out, ResponseMsg, to_l1_latency) {
++    enqueue(responseL2Network_out, ResponseMsg, to_l1_latency + L2cache.gateWait(address) + L2cache.drowsyData(address, 1)) {
+       assert(is_valid(cache_entry));
+       out_msg.addr := address;
+       out_msg.Type := CoherenceResponseType:DATA;
+@@ -706,7 +708,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+   action(ex_sendExclusiveDataToGetSRequestors, "ex", desc="Send data from cache to all GetS IDs") {
+     assert(is_valid(tbe));
+     assert(tbe.L1_GetS_IDs.count() == 1);
+-    enqueue(responseL2Network_out, ResponseMsg, to_l1_latency) {
++    enqueue(responseL2Network_out, ResponseMsg, to_l1_latency + L2cache.gateWait(address) + L2cache.drowsyData(address, 1)) {
+       assert(is_valid(cache_entry));
+       out_msg.addr := address;
+       out_msg.Type := CoherenceResponseType:DATA_EXCLUSIVE;
+@@ -719,7 +721,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+   }
+ 
+   action(ee_sendDataToGetXRequestor, "ee", desc="Send data from cache to GetX ID") {
+-    enqueue(responseL2Network_out, ResponseMsg, to_l1_latency) {
++    enqueue(responseL2Network_out, ResponseMsg, to_l1_latency + L2cache.gateWait(address) + L2cache.drowsyData(address, 1)) {
+       assert(is_valid(tbe));
+       assert(is_valid(cache_entry));
+       out_msg.addr := address;
+@@ -990,6 +992,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+       cache_entry.DataBlk := in_msg.DataBlk;
+       L2cache.recordRequestType(CacheRequestType:DataArrayWrite, address);
+       if (in_msg.Dirty) {
++        L2cache.drowsyAccess(address, 7);
+         cache_entry.Dirty := in_msg.Dirty;
+       }
+     }
+@@ -1001,6 +1004,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+       if (in_msg.Dirty) {
+         cache_entry.DataBlk := in_msg.DataBlk;
+         L2cache.recordRequestType(CacheRequestType:DataArrayWrite, address);
++        L2cache.drowsyAccess(address, 6);
+         cache_entry.Dirty := in_msg.Dirty;
+       }
+     }
+@@ -1038,6 +1042,10 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+     }
+   }
+ 
++  action(dzr_drowsyReplacedRead, "dzr", desc="Drowsy lines (drowsy_all): the dirty replaced block is read out of its line") {
++    L2cache.drowsyAccess(address, 3);
++  }
++
+   action(set_setMRU, "\set", desc="set the MRU entry") {
+     L2cache.setMRU(address);
+   }
+@@ -1158,12 +1166,18 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+     }
+   }
+ 
++  action(dw_drowsyTouch, "bdw", desc="Drowsy lines: the request found its block (before set_setMRU)") {
++    bankPower.drowsyTouch(address);
++  }
++
+   action(uu_profileMiss, "\um", desc="Profile the demand miss") {
+     L2cache.profileDemandMiss();
++    bankPower.shadowAccess(address);
+   }
+ 
+   action(uu_profileHit, "\uh", desc="Profile the demand hit") {
+     L2cache.profileDemandHit();
++    bankPower.shadowAccess(address);
+     if (is_valid(cache_entry) && cache_entry.Reuse < 15) {
+       cache_entry.Reuse := cache_entry.Reuse + 1;
+     }
+@@ -1346,6 +1360,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+ 
+   // transitions from SS
+   transition(SS, {L1_GETS, L1_GET_INSTR}) {
++    dw_drowsyTouch;
+     ds_sendSharedDataToRequestor;
+     nn_addSharer;
+     set_setMRU;
+@@ -1355,6 +1370,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+ 
+ 
+   transition(SS, L1_GETX, SS_MB) {
++    dw_drowsyTouch;
+     d_sendDataToRequestor;
+     // fw_sendFwdInvToSharers;
+     fwm_sendFwdInvToSharersMinusRequestor;
+@@ -1364,6 +1380,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+   }
+ 
+   transition(SS, L1_UPGRADE, SS_MB) {
++    dw_drowsyTouch;
+     fwm_sendFwdInvToSharersMinusRequestor;
+     ts_sendInvAckToUpgrader;
+     set_setMRU;
+@@ -1379,12 +1396,14 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+ 
+   transition(SS, {L2_Replacement, MEM_Inv}, S_I) {
+     i_allocateTBE;
++    dzr_drowsyReplacedRead;
+     f_sendInvToSharers;
+     rr_deallocateL2CacheBlock;
+   }
+ 
+ 
+   transition(M, L1_GETX, MT_MB) {
++    dw_drowsyTouch;
+     d_sendDataToRequestor;
+     set_setMRU;
+     uu_profileHit;
+@@ -1392,6 +1411,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+   }
+ 
+   transition(M, L1_GET_INSTR, SS) {
++    dw_drowsyTouch;
+     d_sendDataToRequestor;
+     nn_addSharer;
+     set_setMRU;
+@@ -1400,6 +1420,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+   }
+ 
+   transition(M, L1_GETS, MT_MB) {
++    dw_drowsyTouch;
+     dd_sendExclusiveDataToRequestor;
+     set_setMRU;
+     uu_profileHit;
+@@ -1422,6 +1443,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+   // transitions from MT
+ 
+   transition(MT, L1_GETX, MT_MB) {
++    dw_drowsyTouch;
+     b_forwardRequestToExclusive;
+     uu_profileMiss;
+     set_setMRU;
+@@ -1430,6 +1452,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+ 
+ 
+   transition(MT, {L1_GETS, L1_GET_INSTR}, MT_IIB) {
++    dw_drowsyTouch;
+     b_forwardRequestToExclusive;
+     uu_profileMiss;
+     set_setMRU;
+@@ -1438,6 +1461,7 @@ machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+ 
+   transition(MT, {L2_Replacement, MEM_Inv}, MT_I) {
+     i_allocateTBE;
++    dzr_drowsyReplacedRead;
+     f_sendInvToSharers;
+     rr_deallocateL2CacheBlock;
+   }
+diff --git a/src/mem/ruby/protocol/MESI_Two_Level-msg.sm b/src/mem/ruby/protocol/MESI_Two_Level-msg.sm
+index 6ee9bb8..cc15840 100644
+--- a/src/mem/ruby/protocol/MESI_Two_Level-msg.sm
++++ b/src/mem/ruby/protocol/MESI_Two_Level-msg.sm
+@@ -158,4 +158,18 @@ structure(BankPowerPort, external="yes") {
+   void migrateRefused(Addr);
+   int wayAction(Addr, int);
+   void isolatedMiss(int);
++  void shadowAccess(Addr);
++  void drowsyTouch(Addr);
++  Cycles wakeCycles(Addr);
++}
++
++// Way gating of the private L2 of MESI_Three_Level
++// (mem/ruby/structures/L2GatePort.hh)
++structure(L2GatePort, external="yes") {
++  int gateAction(Addr);
++  void gateDone();
++  void shadowAccess(Addr);
++  void drowsyTouch(Addr);
++  Cycles wakeCycles(Addr);
++  Cycles toL0(Cycles);
+ }
+diff --git a/src/mem/ruby/protocol/RubySlicc_Types.sm b/src/mem/ruby/protocol/RubySlicc_Types.sm
+index cc2dd3a..858fab8 100644
+--- a/src/mem/ruby/protocol/RubySlicc_Types.sm
++++ b/src/mem/ruby/protocol/RubySlicc_Types.sm
+@@ -236,6 +236,11 @@ structure (CacheMemory, external = "yes") {
+ 
+   void profileDemandHit();
+   void profileDemandMiss();
++  void gateWant(Addr);
++  Cycles gateWait(Addr);
++  Cycles drowsyData(Addr, int);
++  void drowsyAccess(Addr, int);
++  void drowsyFill(Addr);
+   void profilePrefetchHit();
+   void profilePrefetchMiss();
+ }
+diff --git a/src/mem/ruby/structures/BankPower.cc b/src/mem/ruby/structures/BankPower.cc
+index 51a2758..b24e5b0 100755
+--- a/src/mem/ruby/structures/BankPower.cc
++++ b/src/mem/ruby/structures/BankPower.cc
+@@ -1,5 +1,7 @@
++#include <algorithm>
+ #include <set>
+ 
++#include "base/intmath.hh"
+ #include "base/logging.hh"
+ #include "base/trace.hh"
+ #include "debug/BankPower.hh"
+@@ -23,6 +25,8 @@ BankPowerController *BankPowerController::s_instance = nullptr;
+ BankPowerController::BankPowerController(const Params &p)
+     : SimObject(p), m_num_banks(p.num_banks), m_block_bits(p.block_bits),
+       m_migrate(p.migrate), m_hold_requests(p.hold_requests),
++      m_shadow_sets(p.shadow_sets),
++      m_drowsy_awake(p.drowsy_awake), m_drowsy_wake(p.drowsy_wake),
+       m_banks(p.num_banks),
+       m_tbes(p.num_banks, std::vector<int>(p.num_banks, 0)),
+       m_wayEvent([this]{ wayWalk(); }, p.name + ".wayWalk"),
+@@ -32,6 +36,86 @@ BankPowerController::BankPowerController(const Params &p)
+              "BankPowerController: num_banks must be a power of two");
+     fatal_if(s_instance, "Only one BankPowerController is supported");
+     s_instance = this;
++    for (auto &b : m_banks)
++        b.awake = m_drowsy_awake;
++}
++
++double
++BankPowerController::shadowHits(int bank, int pos) const
++{
++    const auto &h = m_banks.at(bank).shadowHist;
++    return pos >= 0 && pos < (int)h.size() ? h[pos] : 0.0;
++}
++
++void
++BankPowerController::shadowAccess(int bank, int idx, Addr line, int assoc)
++{
++    Bank &b = m_banks[bank];
++    if (b.shadow.empty()) {
++        b.shadow.resize(m_shadow_sets);
++        b.shadowHist.assign(assoc + 1, 0);
++    }
++    auto &s = b.shadow[idx];
++    auto it = std::find(s.begin(), s.end(), line);
++    if (it != s.end()) {
++        b.shadowHist[it - s.begin()]++;
++        s.erase(it);
++    } else {
++        b.shadowHist[assoc]++;
++        if ((int)s.size() == assoc)
++            s.pop_back();
++    }
++    s.insert(s.begin(), line);
++}
++
++double
++BankPowerController::drowsyWakes(int bank, int kind) const
++{
++    // drowsy_all: kind 0 is every power-up of a sleeping line
++    const auto *port = m_banks.at(bank).port;
++    if (kind == 0 && port && port->cache()->drowsyAll())
++        return port->cache()->drowsyWakeCount();
++    return kind >= 0 && kind < 3 ? m_banks.at(bank).wakes[kind] : 0.0;
++}
++
++void
++BankPowerController::countWake(int bank, int kind)
++{
++    m_banks[bank].wakes[kind]++;
++    if (kind == 0)
++        stats.drowsyWakes[bank]++;
++    else if (kind == 2)
++        stats.drowsyDataWakes[bank]++;
++}
++
++int
++BankPowerController::sleepingLines(int bank) const
++{
++    if (m_drowsy_awake < 0)
++        return 0;
++    const CacheMemory *cache = m_banks.at(bank).port->cache();
++    // drowsy_all: every line that is not awake, with or without a block
++    if (cache->drowsyAll())
++        return cache->getNumBlocks() - cache->drowsyAwakeLines();
++    int n = 0;
++    for (int64_t s = 0; s < cache->getNumSets(); s++) {
++        int valid = 0;
++        for (int w = 0; w < cache->getCacheAssoc(); w++)
++            valid += cache->entryAt(s, w) != nullptr;
++        n += std::max(0, valid - m_banks.at(bank).awake);
++    }
++    return n;
++}
++
++void
++BankPowerController::setDrowsyAwake(int bank, int k)
++{
++    fatal_if(m_drowsy_awake < 0, "setDrowsyAwake without drowsy lines");
++    fatal_if(k < 0, "setDrowsyAwake: k must not be negative");
++    m_banks.at(bank).awake = k;
++    auto *port = m_banks.at(bank).port;
++    if (port && port->cache()->drowsyAll())
++        port->cache()->drowsySetK(k);
+ }
+ 
+ void
+@@ -42,6 +126,10 @@ BankPowerController::registerPort(int bank, BankPowerPort *port)
+              bank, m_num_banks);
+     fatal_if(m_banks[bank].port, "LLC bank %d registered twice", bank);
+     m_banks[bank].port = port;
++    if (port->cache()->drowsyAll()) {
++        fatal_if(m_drowsy_awake < 0, "drowsy_all cache without drowsy lines");
++        port->cache()->drowsySetK(m_banks[bank].awake);
++    }
+ }
+ 
+ void
+@@ -424,14 +512,18 @@ BankPowerController::BankPowerStats::BankPowerStats(
+                "Way shutdowns of this bank that finished"),
+       ADD_STAT(wayCloseTicks, statistics::units::Tick::get(),
+                "Ticks from the start to the end of each finished shutdown, "
+-               "summed")
++               "summed"),
++      ADD_STAT(drowsyWakes, statistics::units::Count::get(),
++               "Drowsy lines: L1 requests that found their block asleep"),
++      ADD_STAT(drowsyDataWakes, statistics::units::Count::get(),
++               "Drowsy lines: data responses from a sleeping block")
+ {
+     for (auto *v : {&remaps, &writebacks, &offTicks, &turnOffs, &turnOns,
+                     &migrations, &refused, &wayOffs, &wayOns,
+                     &gatedWayTicks, &wayBlocks, &wayCleanEvicted, &wayMoved,
+                     &wayMovedToEmpty, &wayMruEvicted, &wayDirtyEvicted,
+                     &wayExclusiveEvicted, &wayBusy, &wayGated,
+-                    &wayCloseTicks})
++                    &wayCloseTicks, &drowsyWakes, &drowsyDataWakes})
+         v->init(c->m_num_banks);
+ }
+ 
+@@ -596,6 +688,74 @@ BankPowerPort::isolatedMiss(int requestor)
+         FgDvfsController::instance()->miss(requestor, m_version);
+ }
+ 
++int64_t
++BankPowerPort::shadowIndex(Addr addr)
++{
++    BankPowerController *c = ctl();
++    if (!c || c->shadowSets() <= 0)
++        return -1;
++    // The set index as the bank's CacheMemory takes it: the bits above
++    // the block offset and the bank bits (start_index_bit of the LLC).
++    const int64_t sets = m_cache->getNumSets();
++    fatal_if(sets % c->shadowSets(), "shadow_sets must divide the sets");
++    const int64_t stride = sets / c->shadowSets();
++    Addr line = addr >> c->blockBits();
++    int64_t set = (line >> floorLog2(c->numBanks())) & (sets - 1);
++    return set % stride == 0 ? set / stride : -1;
++}
++
++void
++BankPowerPort::shadowAccess(Addr addr)
++{
++    int64_t idx = shadowIndex(addr);
++    if (idx >= 0)
++        ctl()->shadowAccess(m_version, idx, addr >> ctl()->blockBits(),
++                            m_cache->getCacheAssoc());
++}
++
++int
++BankPowerPort::drowsyRank(Addr addr)
++{
++    AbstractCacheEntry *e = m_cache->lookup(addr);
++    if (!e)
++        return -1;
++    int rank = 0;
++    for (int w = 0; w < m_cache->getCacheAssoc(); w++) {
++        AbstractCacheEntry *f = m_cache->entryAt(e->getSet(), w);
++        if (f && f != e && f->getLastAccess() > e->getLastAccess())
++            rank++;
++    }
++    return rank;
++}
++
++void
++BankPowerPort::drowsyTouch(Addr addr)
++{
++    BankPowerController *c = ctl();
++    if (!c || !c->drowsyOn() || drowsyRank(addr) < c->drowsyAwake(m_version))
++        return;
++    c->countWake(m_version, 0);
++    if (shadowIndex(addr) >= 0)
++        c->countWake(m_version, 1);
++}
++
++Cycles
++BankPowerPort::wakeCycles(Addr addr)
++{
++    BankPowerController *c = ctl();
++    // drowsy_all: the line follows its own state (CacheMemory::drowsyData)
++    if (c && c->drowsyOn() && m_cache->drowsyAll()) {
++        Cycles w = m_cache->drowsyData(addr, 0);
++        if (w > Cycles(0))
++            c->countWake(m_version, 2);
++        return w;
++    }
++    if (!c || !c->drowsyOn() || drowsyRank(addr) < c->drowsyAwake(m_version))
++        return Cycles(0);
++    c->countWake(m_version, 2);
++    return Cycles(c->drowsyWake());
++}
++
+ Tick
+ BankPowerPort::nextCycle() const
+ {
+diff --git a/src/mem/ruby/structures/BankPowerController.py b/src/mem/ruby/structures/BankPowerController.py
+index 30a7483..3b5aafc 100755
+--- a/src/mem/ruby/structures/BankPowerController.py
++++ b/src/mem/ruby/structures/BankPowerController.py
+@@ -24,6 +24,11 @@ class BankPowerController(SimObject):
+         PyBindMethod("wayClosing"),
+         PyBindMethod("gatedBlocks"),
+         PyBindMethod("fetches"),
++        PyBindMethod("shadowHits"),
++        PyBindMethod("drowsyWakes"),
++        PyBindMethod("sleepingLines"),
++        PyBindMethod("setDrowsyAwake"),
++        PyBindMethod("drowsyAwake"),
+     ]
+ 
+     num_banks = Param.Int("Number of LLC banks (a power of two)")
+@@ -32,3 +37,12 @@ class BankPowerController(SimObject):
+                          "of writing them back")
+     hold_requests = Param.Bool(False, "While a bank turns off, hold every L1 "
+                                "request to it until it is off (GDP 4.1.1)")
++    shadow_sets = Param.Int(0, "Shadow tags: sampled sets per bank for the "
++                            "cost-benefit way rule (0 = none)")
++    drowsy_awake = Param.Int(-1, "Drowsy lines: the most recently used valid "
++                             "blocks of a set that stay awake; the other "
++                             "valid blocks sleep (-1 = no drowsy state); every bank "
++                             "starts with it, setDrowsyAwake(bank, k) "
++                             "changes one bank's k")
++    drowsy_wake = Param.Int(0, "Drowsy lines: extra cycles of a data "
++                            "response from a sleeping block")
+diff --git a/src/mem/ruby/structures/BankPowerPort.hh b/src/mem/ruby/structures/BankPowerPort.hh
+index 1f949c4..a84eee3 100755
+--- a/src/mem/ruby/structures/BankPowerPort.hh
++++ b/src/mem/ruby/structures/BankPowerPort.hh
+@@ -41,6 +41,25 @@
+  * While a bank has a gated way, a replacement takes the least recently used
+  * block of its open ways (see CacheMemory::cacheProbe). The cache must use
+  * LRU replacement (CacheMemory::moveWay).
++ *
++ * Shadow tags (cost-benefit way rule): with shadow_sets > 0, that many
++ * evenly spaced sets of each bank keep the line addresses of their last
++ * `assoc` demand requests in LRU order, whatever ways are gated.
++ * shadowHits(bank, p) counts requests found at stack position p
++ * (0 = MRU); p = assoc counts those not found. With a open ways the hits
++ * at p >= a are misses of the real bank; one way less turns the hits at
++ * p = a - 1 into misses, one more saves those at p = a (LRU stack
++ * property).
++ *
++ * Drowsy lines (on top of the way gating): with drowsy_awake >= 0, in
++ * every set of a bank the k most recently used valid blocks are awake
++ * (k per bank: drowsy_awake at the start, then setDrowsyAwake) and the other
++ * valid blocks sleep at a retention voltage with their data. An L1 request
++ * that finds its block asleep wakes it (it becomes the most recently used);
++ * a data response from a sleeping block leaves drowsy_wake cycles later.
++ * The rank of a block is taken before the request makes it the most recently
++ * used (by last access, as the way gating's LRU). sleepingLines(bank) counts
++ * the sleeping blocks now, for the power model.
+  */
+ 
+ #ifndef __MEM_RUBY_STRUCTURES_BANKPOWERPORT_HH__
+@@ -51,6 +70,7 @@
+ #include <vector>
+ 
+ #include "base/statistics.hh"
++#include "base/types.hh"
+ #include "mem/ruby/common/Address.hh"
+ #include "params/BankPowerController.hh"
+ #include "sim/eventq.hh"
+@@ -95,9 +115,28 @@ class BankPowerController : public SimObject
+     int wayClosing(int bank) const { return m_banks.at(bank).closing; }
+     // Fetches from memory this bank started, since the start.
+     double fetches(int bank) const { return m_banks.at(bank).fetches; }
++    // Shadow tags: demand requests of the sampled sets per stack position
++    // (position assoc = not in the shadow stack), since the start.
++    double shadowHits(int bank, int pos) const;
++    int shadowSets() const { return m_shadow_sets; }
++    int blockBits() const { return m_block_bits; }
++    void shadowAccess(int bank, int idx, Addr line, int assoc);
+     void countFetch(int bank) { m_banks[bank].fetches++; }
+     // Valid blocks in the gated ways of a bank (must be 0).
+     int gatedBlocks(int bank) const;
++    // Drowsy lines, since the start. kind 0: L1 requests that found their
++    // block asleep; 1: those in the shadow tags' sampled sets; 2: data
++    // responses from a sleeping block.
++    double drowsyWakes(int bank, int kind) const;
++    // Valid blocks asleep now (0 without the drowsy state).
++    int sleepingLines(int bank) const;
++    // Drowsy lines on (drowsy_awake >= 0); k of a bank, and a new k for it
++    // (the policy sets it at interval boundaries).
++    bool drowsyOn() const { return m_drowsy_awake >= 0; }
++    int drowsyAwake(int bank) const { return m_banks.at(bank).awake; }
++    void setDrowsyAwake(int bank, int k);
++    int drowsyWake() const { return m_drowsy_wake; }
++    void countWake(int bank, int kind);
+     int numBanks() const { return m_num_banks; }
+ 
+     // Called by BankPowerPort.
+@@ -132,6 +171,11 @@ class BankPowerController : public SimObject
+         uint64_t fetches = 0;
+         Tick waySince = 0;
+         Tick closeStart = 0;  // the closing way's shutdown started
++        // shadow tags: per sampled set the lines, MRU first
++        std::vector<std::vector<Addr>> shadow;
++        std::vector<uint64_t> shadowHist;
++        uint64_t wakes[3] = {0, 0, 0};  // drowsyWakes kinds
++        int awake = -1;       // drowsy lines: awake blocks per set (k)
+     };
+ 
+     void setState(int bank, State s);
+@@ -152,6 +196,9 @@ class BankPowerController : public SimObject
+     const int m_block_bits;
+     bool m_migrate;
+     bool m_hold_requests;
++    const int m_shadow_sets;
++    const int m_drowsy_awake;
++    const int m_drowsy_wake;
+     std::vector<Bank> m_banks;
+     // m_tbes[holder][home]: TBEs held by bank `holder` for addresses of
+     // bank `home`.
+@@ -183,6 +230,8 @@ class BankPowerController : public SimObject
+         statistics::Vector wayBusy;
+         statistics::Vector wayGated;
+         statistics::Vector wayCloseTicks;
++        statistics::Vector drowsyWakes;
++        statistics::Vector drowsyDataWakes;
+     } stats;
+ };
+ 
+@@ -222,12 +271,25 @@ class BankPowerPort
+     // This bank starts a fetch from memory for the L1 `requestor`: counted
+     // for the way policy and passed to the fine-grained DVFS controller.
+     void isolatedMiss(int requestor);
++    // A demand request reached this bank (hit or miss): shadow tags.
++    void shadowAccess(Addr addr);
++    // Drowsy lines: an L1 request found its block here, before the block
++    // becomes the most recently used (counts a wake if it was asleep).
++    void drowsyTouch(Addr addr);
++    // Drowsy lines: extra cycles of the data response for addr (0 if the
++    // block is awake); counts the wake.
++    Cycles wakeCycles(Addr addr);
+ 
+     CacheMemory *cache() const { return m_cache; }
+     void queueWriteback(Addr addr, int bank);
+ 
+   private:
+     BankPowerController *ctl();
++    // Shadow tags: index of the sampled set of addr, -1 if not sampled.
++    int64_t shadowIndex(Addr addr);
++    // Drowsy lines: rank of addr's block among the valid blocks of its set
++    // by last access (0 = most recently used); -1 if not here.
++    int drowsyRank(Addr addr);
+ 
+     const int m_version;
+     CacheMemory *m_cache;
+diff --git a/src/mem/ruby/structures/CacheMemory.cc b/src/mem/ruby/structures/CacheMemory.cc
+index f479142..fae81dd 100644
+--- a/src/mem/ruby/structures/CacheMemory.cc
++++ b/src/mem/ruby/structures/CacheMemory.cc
+@@ -78,6 +78,17 @@ CacheMemory::CacheMemory(const Params &p)
+     m_replacementPolicy_ptr = p.replacement_policy;
+     m_start_index_bit = p.start_index_bit;
+     m_is_instruction_only_cache = p.is_icache;
++    m_line_gate = p.line_gate;
++    for (auto *s : {&cacheMemoryStats.gatePowerUps, &cacheMemoryStats.gateKeptFills,
++                    &cacheMemoryStats.gateWaits, &cacheMemoryStats.gateWaitCycles})
++        s->flags(statistics::nozero);
++    m_drowsy_all = p.drowsy_all;
++    cacheMemoryStats.drowsyAccesses.init(9).flags(statistics::nozero);
++    cacheMemoryStats.drowsyAccessWakes.init(9).flags(statistics::nozero);
++    cacheMemoryStats.drowsyAccessWaits.init(9).flags(statistics::nozero);
++    cacheMemoryStats.drowsyAccessCycles.init(9).flags(statistics::nozero);
++    cacheMemoryStats.drowsySyncWakes.init(5).flags(statistics::nozero);
++    cacheMemoryStats.drowsySyncShared.init(5).flags(statistics::nozero);
+     m_resource_stalls = p.resourceStalls;
+     m_block_size = p.block_size;  // may be 0 at this point. Updated in init()
+     m_use_occupancy = dynamic_cast<replacement_policy::WeightedLRU*>(
+@@ -111,6 +122,19 @@ CacheMemory::init()
+     m_cache.resize(m_cache_num_sets,
+                     std::vector<AbstractCacheEntry*>(m_cache_assoc, nullptr));
+     m_way_on.assign(m_cache_assoc, true);
++    if (m_line_gate >= 0) {
++        // P2 line gating: the cache starts empty, every line off
++        m_gate_on.assign(m_cache_num_sets * m_cache_assoc, 0);
++        m_gate_ready.assign(m_cache_num_sets * m_cache_assoc, 0);
++        m_gate_want.assign(m_cache_num_sets, 0);
++    }
++    if (m_drowsy_all >= 0) {
++        // P2 drowsy lines, full model: the cache starts empty, every line asleep
++        m_drowsy_awake.assign(m_cache_num_sets * m_cache_assoc, 0);
++        m_drowsy_ready.assign(m_cache_num_sets * m_cache_assoc, 0);
++        m_drowsy_slept.assign(m_cache_num_sets * m_cache_assoc, MaxTick);
++        m_drowsy_fill.assign(m_cache_num_sets * m_cache_assoc, 0);
++    }
+     replacement_data.resize(m_cache_num_sets,
+                                std::vector<ReplData>(m_cache_assoc, nullptr));
+     // instantiate all the replacement_data here
+@@ -204,6 +228,7 @@ CacheMemory::tryCacheAccess(Addr address, RubyRequestType type,
+         // Do we even have a tag match?
+         m_replacementPolicy_ptr->touch(entry->replacementData);
+         entry->setLastAccess(curTick());
++        drowsySync(entry->getSet(), 0);
+         data_ptr = &(entry->getDataBlk());
+ 
+         if (entry->m_Permission == AccessPermission_Read_Write) {
+@@ -235,6 +260,7 @@ CacheMemory::testCacheAccess(Addr address, RubyRequestType type,
+         // Do we even have a tag match?
+         m_replacementPolicy_ptr->touch(entry->replacementData);
+         entry->setLastAccess(curTick());
++        drowsySync(entry->getSet(), 0);
+         data_ptr = &(entry->getDataBlk());
+ 
+         DPRINTF(RubyCache, "have permission for address %#x?: %d\n",
+@@ -329,6 +355,14 @@ CacheMemory::allocate(Addr address, AbstractCacheEntry *entry)
+             // replacement policies.
+             m_replacementPolicy_ptr->reset(entry->replacementData);
+ 
++            if (m_line_gate >= 0)
++                gateFilled(cacheSet, i);
++            if (m_drowsy_all >= 0) {
++                // the line of a miss powers up now, whatever k is
++                m_drowsy_fill[cacheSet * m_cache_assoc + i] = 1;
++                m_drowsy_fill_n++;
++                drowsySync(cacheSet, 1);
++            }
+             return entry;
+         }
+     }
+@@ -346,6 +380,13 @@ CacheMemory::deallocate(Addr address)
+     uint32_t way = entry->getWay();
+     delete entry;
+     m_cache[cache_set][way] = NULL;
++    if (m_line_gate >= 0)
++        gateFreed(cache_set, way);
++    if (m_drowsy_all >= 0 && m_drowsy_fill[cache_set * m_cache_assoc + way]) {
++        m_drowsy_fill[cache_set * m_cache_assoc + way] = 0;
++        m_drowsy_fill_n--;
++    }
++    drowsySync(cache_set, 2);
+     m_tag_index.erase(address);
+ }
+ 
+@@ -428,6 +469,7 @@ CacheMemory::setMRU(Addr address)
+     if (entry != nullptr) {
+         m_replacementPolicy_ptr->touch(entry->replacementData);
+         entry->setLastAccess(curTick());
++        drowsySync(entry->getSet(), 0);
+     }
+ }
+ 
+@@ -437,6 +479,7 @@ CacheMemory::setMRU(AbstractCacheEntry *entry)
+     assert(entry != nullptr);
+     m_replacementPolicy_ptr->touch(entry->replacementData);
+     entry->setLastAccess(curTick());
++    drowsySync(entry->getSet(), 0);
+ }
+ 
+ void
+@@ -455,6 +498,7 @@ CacheMemory::setMRU(Addr address, int occupancy)
+             m_replacementPolicy_ptr->touch(entry->replacementData);
+         }
+         entry->setLastAccess(curTick());
++        drowsySync(entry->getSet(), 0);
+     }
+ }
+ 
+@@ -607,7 +651,17 @@ CacheMemoryStats::CacheMemoryStats(statistics::Group *parent)
+       ADD_STAT(m_prefetch_misses, "Number of cache prefetch misses"),
+       ADD_STAT(m_prefetch_accesses, "Number of cache prefetch accesses",
+                m_prefetch_hits + m_prefetch_misses),
+-      ADD_STAT(m_accessModeType, "")
++      ADD_STAT(m_accessModeType, ""),
++      ADD_STAT(gatePowerUps, "line gating: allocations into a line that was off (power-ups)"),
++      ADD_STAT(gateKeptFills, "line gating: allocations into a line kept on for a coming block"),
++      ADD_STAT(gateWaits, "line gating: data responses that waited for a line to power up"),
++      ADD_STAT(gateWaitCycles, "line gating: cycles those responses waited"),
++      ADD_STAT(drowsyAccesses, "drowsy lines (drowsy_all): data accesses per path"),
++      ADD_STAT(drowsyAccessWakes, "drowsy lines (drowsy_all): data accesses that started a power-up, per path"),
++      ADD_STAT(drowsyAccessWaits, "drowsy lines (drowsy_all): data accesses that waited for a power-up, per path"),
++      ADD_STAT(drowsyAccessCycles, "drowsy lines (drowsy_all): cycles the data accesses waited, per path"),
++      ADD_STAT(drowsySyncWakes, "drowsy lines (drowsy_all): power-ups of lines that became awake (0 touched, 1 a miss allocated the line, 2 a block above left, 3 k changed, 4 upgrade issued)"),
++      ADD_STAT(drowsySyncShared, "drowsy lines (drowsy_all): lines that became awake without a new power-up (awake until this tick, or a power-up under way), per cause")
+ {
+     numDataArrayReads
+         .flags(statistics::nozero);
+@@ -842,6 +896,237 @@ CacheMemory::profileDemandMiss()
+     cacheMemoryStats.m_demand_misses++;
+ }
+ 
++// P2 line gating. The allocation took an empty line of the set. A line kept
++// on for a coming block needs no power-up: the line itself, or another
++// empty line of the set, which goes off in its place. Else the line powers
++// up and is ready m_line_gate cycles later.
++void
++CacheMemory::gateFilled(int64_t set, int way)
++{
++    m_gate_want[set] = 0;
++    const int64_t line = set * m_cache_assoc + way;
++    for (int v = 0; v < m_cache_assoc && !m_gate_on[line]; v++) {
++        const int64_t kept = set * m_cache_assoc + v;
++        if (m_gate_on[kept] && !m_cache[set][v]) {
++            m_gate_on[kept] = 0;
++            m_gate_on[line] = 1;
++            m_gate_ready[line] = m_gate_ready[kept];
++        }
++    }
++    if (m_gate_on[line]) {
++        m_gate_count[1]++;
++        cacheMemoryStats.gateKeptFills++;
++        return;
++    }
++    m_gate_on[line] = 1;
++    m_gate_ready[line] = curTick() +
++                         m_line_gate * m_ruby_system->clockPeriod();
++    m_gate_count[0]++;
++    cacheMemoryStats.gatePowerUps++;
++}
++
++// The line lost its block: it goes off, unless a request waits for room in
++// the set (then it stays on for that block).
++void
++CacheMemory::gateFreed(int64_t set, int way)
++{
++    if (m_gate_want[set])
++        m_gate_want[set] = 0;
++    else
++        m_gate_on[set * m_cache_assoc + way] = 0;
++}
++
++void
++CacheMemory::gateWant(Addr address)
++{
++    if (m_line_gate >= 0)
++        m_gate_want[addressToCacheSet(address)] = 1;
++}
++
++Cycles
++CacheMemory::gateWait(Addr address)
++{
++    if (m_line_gate < 0)
++        return Cycles(0);
++    const AbstractCacheEntry *e = lookup(address);
++    panic_if(!e, "gateWait: no line holds %#x", address);
++    const Tick ready = m_gate_ready[e->getSet() * m_cache_assoc + e->getWay()];
++    if (ready <= curTick())
++        return Cycles(0);
++    const uint64_t c = divCeil(ready - curTick(),
++                               m_ruby_system->clockPeriod());
++    m_gate_count[2]++;
++    m_gate_count[3] += c;
++    cacheMemoryStats.gateWaits++;
++    cacheMemoryStats.gateWaitCycles += c;
++    return Cycles(c);
++}
++
++int
++CacheMemory::gateLines(int kind) const
++{
++    int n = 0;
++    for (int64_t i = 0; i < (int64_t)m_gate_on.size(); i++) {
++        const bool block = m_cache[i / m_cache_assoc][i % m_cache_assoc] != nullptr;
++        n += kind == 0 ? !m_gate_on[i]
++           : kind == 1 ? m_gate_on[i] && !block
++                       : !m_gate_on[i] && block;
++    }
++    return n;
++}
++
++double
++CacheMemory::gateCount(int kind) const
++{
++    return kind >= 0 && kind < 4 ? m_gate_count[kind] : 0.0;
++}
++
++// P2 drowsy lines, full model (patches/drowsy_all). Rule 1: the block of
++// this line is one of the m_drowsy_k most recently used of its set (blocks
++// touched in the same tick: the lower way first).
++bool
++CacheMemory::drowsyTop(int64_t set, int way) const
++{
++    AbstractCacheEntry *e = m_cache[set][way];
++    if (!e)
++        return false;
++    int rank = 0;
++    for (int v = 0; v < m_cache_assoc && rank < m_drowsy_k; v++) {
++        AbstractCacheEntry *f = m_cache[set][v];
++        if (f && f != e && (f->getLastAccess() > e->getLastAccess() ||
++                (f->getLastAccess() == e->getLastAccess() && v < way)))
++            rank++;
++    }
++    return rank < m_drowsy_k;
++}
++
++// A sleeping line powers up, unless a power-up of it is under way (then the
++// access uses that one). True if a power-up starts.
++bool
++CacheMemory::drowsyPowerUp(int64_t line)
++{
++    if (m_drowsy_ready[line] > curTick())
++        return false;
++    m_drowsy_ready[line] = curTick() +
++                           m_drowsy_all * m_ruby_system->clockPeriod();
++    m_drowsy_wakes++;
++    return true;
++}
++
++// The blocks of the set, their order, k or a mark changed: the awake bits
++// follow rule 1 and the marks of the requests under way. A line that
++// becomes awake powers up, unless it left the awake lines in this same tick
++// (it never slept).
++void
++CacheMemory::drowsySync(int64_t set, int cause)
++{
++    if (m_drowsy_all < 0)
++        return;
++    const Tick now = curTick();
++    for (int way = 0; way < m_cache_assoc; way++) {
++        const int64_t line = set * m_cache_assoc + way;
++        const bool top = drowsyTop(set, way) || m_drowsy_fill[line];
++        if (top && !m_drowsy_awake[line]) {
++            m_drowsy_awake[line] = 1;
++            m_drowsy_awake_n++;
++            if (m_drowsy_slept[line] != now && drowsyPowerUp(line))
++                cacheMemoryStats.drowsySyncWakes[cause]++;
++            else
++                cacheMemoryStats.drowsySyncShared[cause]++;
++        } else if (!top && m_drowsy_awake[line]) {
++            m_drowsy_awake[line] = 0;
++            m_drowsy_awake_n--;
++            m_drowsy_slept[line] = now;
++        }
++    }
++}
++
++void
++CacheMemory::drowsySetK(int k)
++{
++    fatal_if(m_drowsy_all < 0, "drowsySetK without drowsy_all");
++    m_drowsy_k = k;
++    // no line before init(): the first allocations follow the new k
++    const int64_t sets = m_drowsy_awake.size() / m_cache_assoc;
++    for (int64_t set = 0; set < sets; set++)
++        drowsySync(set, 3);
++}
++
++// A request for the block is under way without an allocation (private L2:
++// an upgrade is issued): the line powers up now, whatever k is, and stays
++// awake until the response (drowsyData path 1) or until it is freed.
++void
++CacheMemory::drowsyFill(Addr address)
++{
++    if (m_drowsy_all < 0)
++        return;
++    const AbstractCacheEntry *e = lookup(address);
++    panic_if(!e, "drowsyFill: no line holds %#x", address);
++    const int64_t line = e->getSet() * m_cache_assoc + e->getWay();
++    if (!m_drowsy_fill[line]) {
++        m_drowsy_fill[line] = 1;
++        m_drowsy_fill_n++;
++    }
++    drowsySync(e->getSet(), 4);
++}
++
++Cycles
++CacheMemory::drowsyData(Addr address, int path)
++{
++    if (m_drowsy_all < 0)
++        return Cycles(0);
++    const AbstractCacheEntry *e = lookup(address);
++    panic_if(!e, "drowsyData: no line holds %#x", address);
++    const int64_t line = e->getSet() * m_cache_assoc + e->getWay();
++    cacheMemoryStats.drowsyAccesses[path]++;
++    if (!m_drowsy_awake[line] && drowsyPowerUp(line))
++        cacheMemoryStats.drowsyAccessWakes[path]++;
++    uint64_t c = 0;
++    if (m_drowsy_ready[line] > curTick()) {
++        c = divCeil(m_drowsy_ready[line] - curTick(),
++                    m_ruby_system->clockPeriod());
++        cacheMemoryStats.drowsyAccessWaits[path]++;
++        cacheMemoryStats.drowsyAccessCycles[path] += c;
++    }
++    if (path == 1 && m_drowsy_fill[line]) {
++        // the response of the request under way: the line follows rule 1 again
++        m_drowsy_fill[line] = 0;
++        m_drowsy_fill_n--;
++        if (!drowsyTop(e->getSet(), e->getWay())) {
++            m_drowsy_awake[line] = 0;
++            m_drowsy_awake_n--;
++            m_drowsy_slept[line] = curTick();
++        }
++    }
++    return Cycles(c);
++}
++
++int
++CacheMemory::drowsyBad() const
++{
++    int bad = 0;
++    int64_t awake = 0, rule = 0, marks = 0;
++    const int64_t sets = m_drowsy_awake.size() / m_cache_assoc;
++    for (int64_t set = 0; set < sets; set++) {
++        int valid = 0;
++        for (int way = 0; way < m_cache_assoc; way++) {
++            const int64_t line = set * m_cache_assoc + way;
++            const bool on = m_drowsy_awake[line];
++            const bool top = drowsyTop(set, way);
++            const bool mark = m_drowsy_fill[line];
++            valid += m_cache[set][way] != nullptr;
++            awake += on;
++            marks += mark;
++            rule += mark && !top;
++            bad += on != (top || mark);
++            bad += mark && m_cache[set][way] == nullptr;
++        }
++        rule += std::min(valid, m_drowsy_k);
++    }
++    return bad + (awake != rule) + (awake != m_drowsy_awake_n) +
++           (marks != m_drowsy_fill_n);
++}
++
+ void
+ CacheMemory::profilePrefetchHit()
+ {
+diff --git a/src/mem/ruby/structures/CacheMemory.hh b/src/mem/ruby/structures/CacheMemory.hh
+index 827f382..82ed7c6 100644
+--- a/src/mem/ruby/structures/CacheMemory.hh
++++ b/src/mem/ruby/structures/CacheMemory.hh
+@@ -45,6 +45,7 @@
+ #include <unordered_map>
+ #include <vector>
+ 
++#include "base/logging.hh"
+ #include "base/statistics.hh"
+ #include "mem/cache/replacement_policies/base.hh"
+ #include "mem/cache/replacement_policies/replaceable_entry.hh"
+@@ -128,6 +129,45 @@ class CacheMemory : public SimObject
+     void setMRU(Addr address);
+     void setMRU(Addr addr, int occupancy);
+     void setMRU(AbstractCacheEntry* entry);
++
++    // P2 line gating (line_gate >= 0): the data cells of a line that
++    // holds no block are off (patches/line_gate).
++    // A request found no room in its set: the next line of the set
++    // that loses its block stays on for the block that comes.
++    void gateWant(Addr address);
++    // Cycles until the line of the block is ready after its power-up
++    // (0 if it is); counts a response that has to wait.
++    Cycles gateWait(Addr address);
++    // Lines now. kind 0: off; 1: on without a block; 2: off with a
++    // block (must be 0).
++    int gateLines(int kind) const;
++    // Since the start. kind 0: power-ups; 1: allocations into a line
++    // kept on; 2: responses that waited; 3: the cycles they waited.
++    double gateCount(int kind) const;
++
++    // P2 drowsy lines, full model (drowsy_all >= 0, patches/drowsy_all):
++    // in every set the k most recently used blocks are awake and every
++    // other line sleeps, with or without a block.
++    bool drowsyAll() const { return m_drowsy_all >= 0; }
++    // k of this cache; lines that become awake power up.
++    void drowsySetK(int k);
++    // An access to the data cells of the block's line (path: which
++    // one, for the statistics). A sleeping line powers up for it.
++    // Cycles until the line is ready (0 if it is).
++    Cycles drowsyData(Addr address, int path);
++    void drowsyAccess(Addr address, int path) { drowsyData(address, path); }
++    // A request for the block is under way (an upgrade is issued; a
++    // miss marks its line in allocate): the line powers up now and
++    // stays awake until the response (path 1) or until it is freed.
++    void drowsyFill(Addr address);
++    int drowsyFilling() const { return m_drowsy_fill_n; }
++    // Lines awake now; power-ups of sleeping lines since the start.
++    int drowsyAwakeLines() const { return m_drowsy_awake_n; }
++    double drowsyWakeCount() const { return m_drowsy_wakes; }
++    // Lines whose awake bit differs from the rules now, plus 1 if the
++    // awake count is not the sum of min(valid, k) + the marked lines
++    // outside the k (must be 0).
++    int drowsyBad() const;
+     int getReplacementWeight(int64_t set, int64_t loc);
+ 
+     // Functions for locking and unlocking cache lines corresponding to the
+@@ -160,7 +200,15 @@ class CacheMemory : public SimObject
+ 
+     // P2 way gating (WaFFLe): a way that is not enabled takes no new block.
+     // Blocks already in it stay valid until the protocol evicts them.
+-    void setWayEnabled(int way, bool on) { m_way_on[way] = on; }
++    void
++    setWayEnabled(int way, bool on)
++    {
++        fatal_if(m_line_gate >= 0 && !on,
++                 "line gating with a closed way is not implemented");
++        fatal_if(m_drowsy_all >= 0 && !on,
++                 "drowsy_all with a closed way is not implemented");
++        m_way_on[way] = on;
++    }
+     bool wayEnabled(int way) const { return m_way_on[way]; }
+     int getNumSets() const { return m_cache_num_sets; }
+     AbstractCacheEntry* entryAt(int64_t set, int way) const
+@@ -208,6 +256,32 @@ class CacheMemory : public SimObject
+     int m_cache_assoc;
+     int m_start_index_bit;
+     bool m_resource_stalls;
++    // P2 line gating: cycles of a power-up (-1 = no line gating); per
++    // line [set * assoc + way] the data cells are on, and the tick its
++    // last power-up ends; per set a request waits for room.
++    int m_line_gate;
++    std::vector<char> m_gate_on;
++    std::vector<Tick> m_gate_ready;
++    std::vector<char> m_gate_want;
++    uint64_t m_gate_count[4] = {0, 0, 0, 0};
++    void gateFilled(int64_t set, int way);
++    void gateFreed(int64_t set, int way);
++    // P2 drowsy lines, full model: cycles of a power-up (-1 = off); k;
++    // per line [set * assoc + way] awake, the tick its last power-up
++    // ends, the tick it last went to sleep and the mark of a request
++    // under way (miss or upgrade).
++    int m_drowsy_all;
++    int m_drowsy_k = 0;
++    std::vector<char> m_drowsy_awake;
++    std::vector<Tick> m_drowsy_ready;
++    std::vector<Tick> m_drowsy_slept;
++    std::vector<char> m_drowsy_fill;
++    int m_drowsy_fill_n = 0;
++    int m_drowsy_awake_n = 0;
++    uint64_t m_drowsy_wakes = 0;
++    bool drowsyTop(int64_t set, int way) const;
++    bool drowsyPowerUp(int64_t line);
++    void drowsySync(int64_t set, int cause);
+     int m_block_size;
+ 
+     /**
+@@ -265,6 +339,20 @@ class CacheMemory : public SimObject
+           statistics::Formula m_prefetch_accesses;
+ 
+           statistics::Vector m_accessModeType;
++
++          // P2 line gating (line_gate)
++          statistics::Scalar gatePowerUps;
++          statistics::Scalar gateKeptFills;
++          statistics::Scalar gateWaits;
++          statistics::Scalar gateWaitCycles;
++
++          // P2 drowsy lines, full model (drowsy_all)
++          statistics::Vector drowsyAccesses;
++          statistics::Vector drowsyAccessWakes;
++          statistics::Vector drowsyAccessWaits;
++          statistics::Vector drowsyAccessCycles;
++          statistics::Vector drowsySyncWakes;
++          statistics::Vector drowsySyncShared;
+       } cacheMemoryStats;
+ 
+     public:
+diff --git a/src/mem/ruby/structures/L2Gate.cc b/src/mem/ruby/structures/L2Gate.cc
+new file mode 100644
+index 0000000..59d7da9
+--- /dev/null
++++ b/src/mem/ruby/structures/L2Gate.cc
+@@ -0,0 +1,477 @@
++#include <algorithm>
++
++#include "base/logging.hh"
++#include "base/trace.hh"
++#include "debug/BankPower.hh"
++#include "mem/ruby/network/MessageBuffer.hh"
++#include "mem/ruby/slicc_interface/AbstractController.hh"
++#include "mem/ruby/structures/BankPowerMsg.hh"
++#include "mem/ruby/structures/CacheMemory.hh"
++#include "mem/ruby/structures/L2GatePort.hh"
++#include "mem/ruby/system/RubySystem.hh"
++#include "sim/cur_tick.hh"
++
++namespace gem5
++{
++
++namespace ruby
++{
++
++L2GateController *L2GateController::s_instance = nullptr;
++
++L2GateController::L2GateController(const Params &p)
++    : SimObject(p),
++      m_event([this]{ walk(); }, p.name + ".walk"),
++      m_shadow_sets(p.shadow_sets), m_drowsy_awake(p.drowsy_awake),
++      m_drowsy_wake(p.drowsy_wake), m_units(p.num_cores), stats(this)
++{
++    fatal_if(p.num_cores <= 0, "num_cores must be positive");
++    fatal_if(s_instance, "Only one L2GateController is supported");
++    s_instance = this;
++    for (auto &u : m_units)
++        u.awake = m_drowsy_awake;
++}
++
++double
++L2GateController::drowsyWakes(int core, int kind) const
++{
++    // drowsy_all: kind 0 is every power-up of a sleeping line
++    const auto *port = m_units.at(core).port;
++    if (kind == 0 && port && port->cache()->drowsyAll())
++        return port->cache()->drowsyWakeCount();
++    return kind >= 0 && kind < 4 ? m_units.at(core).wakes[kind] : 0.0;
++}
++
++void
++L2GateController::countWake(int core, int kind)
++{
++    m_units[core].wakes[kind]++;
++    if (kind == 0)
++        stats.drowsyWakes[core]++;
++    else if (kind == 2)
++        stats.drowsyDataWakes[core]++;
++}
++
++int
++L2GateController::sleepingLines(int core) const
++{
++    const Unit &u = m_units.at(core);
++    if (m_drowsy_awake < 0 || !u.port)
++        return 0;
++    const CacheMemory *cache = u.port->cache();
++    // drowsy_all: every line that is not awake, with or without a block
++    if (cache->drowsyAll())
++        return cache->getNumBlocks() - cache->drowsyAwakeLines();
++    int n = 0;
++    for (int64_t s = 0; s < cache->getNumSets(); s++) {
++        int valid = 0;
++        for (int w = 0; w < cache->getCacheAssoc(); w++)
++            valid += cache->entryAt(s, w) != nullptr;
++        n += std::max(0, valid - u.awake);
++    }
++    return n;
++}
++
++void
++L2GateController::setDrowsyAwake(int core, int k)
++{
++    fatal_if(m_drowsy_awake < 0, "setDrowsyAwake without drowsy lines");
++    fatal_if(k < 0, "setDrowsyAwake: k must not be negative");
++    m_units.at(core).awake = k;
++    auto *port = m_units.at(core).port;
++    if (port && port->cache()->drowsyAll())
++        port->cache()->drowsySetK(k);
++}
++
++void
++L2GateController::registerPort(int core, L2GatePort *port)
++{
++    fatal_if(core < 0 || core >= (int)m_units.size(),
++             "L2 %d registers with an L2GateController of %d cores", core,
++             m_units.size());
++    m_units[core].port = port;
++    if (port->cache()->drowsyAll()) {
++        fatal_if(m_drowsy_awake < 0, "drowsy_all cache without drowsy lines");
++        port->cache()->drowsySetK(m_units[core].awake);
++    }
++}
++
++bool
++L2GateController::wayOff(int core)
++{
++    if (core < 0 || core >= (int)m_units.size())
++        return false;
++    Unit &u = m_units[core];
++    if (!u.port || u.closing >= 0)
++        return false;
++    CacheMemory *cache = u.port->cache();
++    int way = cache->getCacheAssoc() - 1 - u.waysOff;
++    if (way < 1)
++        return false;
++    cache->setWayEnabled(way, false);
++    u.closing = way;
++    u.walkSet = 0;
++    u.closeStart = curTick();
++    stats.wayOffs[core]++;
++    DPRINTF(BankPower, "L2 %d: closing way %d\n", core, way);
++    if (!m_event.scheduled())
++        schedule(m_event, u.port->nextCycle());
++    return true;
++}
++
++bool
++L2GateController::wayOn(int core)
++{
++    if (core < 0 || core >= (int)m_units.size())
++        return false;
++    Unit &u = m_units[core];
++    if (!u.port || u.closing >= 0 || u.waysOff == 0)
++        return false;
++    account(core);
++    u.waysOff--;
++    CacheMemory *cache = u.port->cache();
++    cache->setWayEnabled(cache->getCacheAssoc() - 1 - u.waysOff, true);
++    stats.wayOns[core]++;
++    return true;
++}
++
++int
++L2GateController::gatedBlocks(int core) const
++{
++    const Unit &u = m_units.at(core);
++    if (!u.port)
++        return 0;
++    CacheMemory *cache = u.port->cache();
++    int n = 0;
++    for (int w = cache->getCacheAssoc() - u.waysOff;
++         w < cache->getCacheAssoc(); w++)
++        for (int s = 0; s < cache->getNumSets(); s++)
++            n += cache->entryAt(s, w) != nullptr;
++    return n;
++}
++
++double
++L2GateController::shadowHits(int core, int pos) const
++{
++    const auto &h = m_units.at(core).shadowHist;
++    return pos >= 0 && pos < (int)h.size() ? h[pos] : 0.0;
++}
++
++void
++L2GateController::shadowAccess(int core, int idx, Addr line, int assoc)
++{
++    Unit &u = m_units[core];
++    if (u.shadow.empty()) {
++        u.shadow.resize(m_shadow_sets);
++        u.shadowHist.assign(assoc + 1, 0);
++    }
++    auto &s = u.shadow[idx];
++    auto it = std::find(s.begin(), s.end(), line);
++    if (it != s.end()) {
++        u.shadowHist[it - s.begin()]++;
++        s.erase(it);
++    } else {
++        u.shadowHist[assoc]++;
++        if ((int)s.size() == assoc)
++            s.pop_back();
++    }
++    s.insert(s.begin(), line);
++}
++
++void
++L2GateController::account(int core)
++{
++    Unit &u = m_units[core];
++    stats.gatedWayTicks[core] += u.waysOff * (curTick() - u.since);
++    u.since = curTick();
++}
++
++void
++L2GateController::walk()
++{
++    L2GatePort *more = nullptr;
++    for (int i = 0; i < (int)m_units.size(); i++) {
++        Unit &u = m_units[i];
++        if (u.closing < 0)
++            continue;
++        int sets = u.port->cache()->getNumSets();
++        if (u.walkSet >= sets)
++            continue;
++        walkSet(i, u.walkSet++);
++        if (u.walkSet < sets)
++            more = u.port;
++        else
++            check(i);
++    }
++    if (more)
++        schedule(m_event, more->nextCycle());
++}
++
++void
++L2GateController::walkSet(int core, int64_t set)
++{
++    Unit &u = m_units[core];
++    CacheMemory *cache = u.port->cache();
++    AbstractCacheEntry *victim = cache->entryAt(set, u.closing);
++    if (!victim)
++        return;
++    stats.wayBlocks[core]++;
++    if (u.port->stable(victim)) {
++        int assoc = cache->getCacheAssoc();
++        int empty = -1, lru = -1;
++        for (int w = 0; w < assoc; w++) {
++            if (!cache->wayEnabled(w))
++                continue;
++            AbstractCacheEntry *e = cache->entryAt(set, w);
++            if (!e) {
++                if (empty < 0)
++                    empty = w;
++            } else if (u.port->stable(e) &&
++                       e->getLastAccess() < victim->getLastAccess() &&
++                       (lru < 0 || e->getLastAccess() <
++                        cache->entryAt(set, lru)->getLastAccess())) {
++                lru = w;
++            }
++        }
++        if (empty >= 0 || lru >= 0) {
++            // One read of the block and one write into its new way.
++            cache->recordRequestType(CacheRequestType_DataArrayRead,
++                                     victim->m_Address);
++            cache->recordRequestType(CacheRequestType_DataArrayWrite,
++                                     victim->m_Address);
++            cache->moveWay(set, u.closing, empty >= 0 ? empty : lru);
++            if (empty >= 0) {
++                stats.wayMovedToEmpty[core]++;
++            } else {
++                stats.wayMoved[core]++;
++                evict(core, cache->entryAt(set, u.closing)->m_Address);
++            }
++            return;
++        }
++    }
++    stats.wayEvicted[core]++;
++    evict(core, victim->m_Address);
++}
++
++void
++L2GateController::evict(int core, Addr addr)
++{
++    m_units[core].pending++;
++    m_units[core].port->queueEvict(addr);
++}
++
++void
++L2GateController::evictDone(int core)
++{
++    Unit &u = m_units[core];
++    panic_if(u.pending <= 0, "L2 %d way eviction underflow", core);
++    u.pending--;
++    check(core);
++}
++
++void
++L2GateController::check(int core)
++{
++    Unit &u = m_units[core];
++    if (u.closing < 0 || u.pending)
++        return;
++    CacheMemory *cache = u.port->cache();
++    if (u.walkSet < cache->getNumSets())
++        return;
++    // A block that is still there (none is expected).
++    for (int s = 0; s < cache->getNumSets(); s++) {
++        AbstractCacheEntry *e = cache->entryAt(s, u.closing);
++        if (e)
++            evict(core, e->m_Address);
++    }
++    if (!u.pending) {
++        DPRINTF(BankPower, "L2 %d: way %d gated\n", core, u.closing);
++        account(core);
++        u.waysOff++;
++        stats.wayGated[core]++;
++        stats.wayCloseTicks[core] += curTick() - u.closeStart;
++        u.closing = -1;
++    }
++}
++
++L2GateController::L2GateStats::L2GateStats(L2GateController *c)
++    : statistics::Group(c), ctrl(c),
++      ADD_STAT(wayOffs, statistics::units::Count::get(),
++               "Way shutdowns started in this core's L2"),
++      ADD_STAT(wayOns, statistics::units::Count::get(),
++               "Ways of this core's L2 turned on again"),
++      ADD_STAT(gatedWayTicks, statistics::units::Tick::get(),
++               "Gated ways of this core's L2 times ticks"),
++      ADD_STAT(wayBlocks, statistics::units::Count::get(),
++               "Valid blocks found in ways being shut down"),
++      ADD_STAT(wayMovedToEmpty, statistics::units::Count::get(),
++               "Moved into an empty open way of the set"),
++      ADD_STAT(wayMoved, statistics::units::Count::get(),
++               "Exchanged with the set's least recently used block, which "
++               "was evicted"),
++      ADD_STAT(wayEvicted, statistics::units::Count::get(),
++               "Evicted from the closing way itself"),
++      ADD_STAT(wayGated, statistics::units::Count::get(),
++               "Way shutdowns of this core's L2 that finished"),
++      ADD_STAT(wayCloseTicks, statistics::units::Tick::get(),
++               "Ticks from the start to the end of each finished shutdown, "
++               "summed"),
++      ADD_STAT(drowsyWakes, statistics::units::Count::get(),
++               "Drowsy lines: L1 requests that found their block asleep"),
++      ADD_STAT(drowsyDataWakes, statistics::units::Count::get(),
++               "Drowsy lines: data responses from a sleeping block")
++{
++    for (auto *v : {&wayOffs, &wayOns, &gatedWayTicks, &wayBlocks,
++                    &wayMovedToEmpty, &wayMoved, &wayEvicted, &wayGated,
++                    &wayCloseTicks, &drowsyWakes, &drowsyDataWakes})
++        v->init(c->m_units.size());
++}
++
++void
++L2GateController::L2GateStats::preDumpStats()
++{
++    statistics::Group::preDumpStats();
++    for (int i = 0; i < (int)ctrl->m_units.size(); i++)
++        ctrl->account(i);
++}
++
++L2GatePort::L2GatePort(int version, CacheMemory *cache, MessageBuffer *queue,
++                       AbstractController *ctrl, RubySystem *rs,
++                       std::function<bool(AbstractCacheEntry *)> stable)
++    : m_version(version), m_cache(cache), m_queue(queue), m_ctrl(ctrl),
++      m_rs(rs), m_stable(stable)
++{
++    ctl();
++}
++
++L2GateController *
++L2GatePort::ctl()
++{
++    L2GateController *c = L2GateController::instance();
++    if (c && !m_registered) {
++        c->registerPort(m_version, this);
++        m_registered = true;
++    }
++    return c;
++}
++
++int
++L2GatePort::gateAction(Addr addr)
++{
++    AbstractCacheEntry *e = m_cache->lookup(addr);
++    return e && !m_cache->wayEnabled(e->getWay()) ? 1 : 0;
++}
++
++void
++L2GatePort::gateDone()
++{
++    ctl()->evictDone(m_version);
++}
++
++int64_t
++L2GatePort::shadowIndex(Addr addr)
++{
++    L2GateController *c = ctl();
++    if (!c || c->shadowSets() <= 0)
++        return -1;
++    // The set index as the L2's CacheMemory takes it: the bits above the
++    // block offset (start_index_bit = block bits).
++    const int64_t sets = m_cache->getNumSets();
++    fatal_if(sets % c->shadowSets(), "shadow_sets must divide the L2 sets");
++    const int64_t stride = sets / c->shadowSets();
++    Addr line = addr >> m_rs->getBlockSizeBits();
++    int64_t set = line & (sets - 1);
++    // One sampled set per group of `stride` consecutive sets, at a place in
++    // the group taken from a hash of the group number. Evenly spaced sets
++    // line up with data laid out at a power-of-two period (fluidanimate:
++    // sets 0, 8, 16, ... saw 0.68 of their share of the requests).
++    int64_t group = set / stride;
++    int64_t place = (int64_t)(((uint32_t)group * 2654435761u) >> 16) % stride;
++    return set % stride == place ? group : -1;
++}
++
++void
++L2GatePort::shadowAccess(Addr addr)
++{
++    int64_t idx = shadowIndex(addr);
++    if (idx >= 0)
++        ctl()->shadowAccess(m_version, idx, addr >> m_rs->getBlockSizeBits(),
++                            m_cache->getCacheAssoc());
++}
++
++int
++L2GatePort::drowsyRank(Addr addr)
++{
++    AbstractCacheEntry *e = m_cache->lookup(addr);
++    if (!e)
++        return -1;
++    int rank = 0;
++    for (int w = 0; w < m_cache->getCacheAssoc(); w++) {
++        AbstractCacheEntry *f = m_cache->entryAt(e->getSet(), w);
++        if (f && f != e && f->getLastAccess() > e->getLastAccess())
++            rank++;
++    }
++    return rank;
++}
++
++void
++L2GatePort::drowsyTouch(Addr addr)
++{
++    L2GateController *c = ctl();
++    if (!c || !c->drowsyOn())
++        return;
++    bool sampled = shadowIndex(addr) >= 0;
++    if (sampled)
++        c->countWake(m_version, 3);
++    if (drowsyRank(addr) < c->drowsyAwake(m_version))
++        return;
++    c->countWake(m_version, 0);
++    if (sampled)
++        c->countWake(m_version, 1);
++}
++
++Cycles
++L2GatePort::wakeCycles(Addr addr)
++{
++    L2GateController *c = ctl();
++    // drowsy_all: the line follows its own state (CacheMemory::drowsyData)
++    if (c && c->drowsyOn() && m_cache->drowsyAll()) {
++        Cycles w = m_cache->drowsyData(addr, 0);
++        if (w > Cycles(0))
++            c->countWake(m_version, 2);
++        return w;
++    }
++    if (!c || !c->drowsyOn() || drowsyRank(addr) < c->drowsyAwake(m_version))
++        return Cycles(0);
++    c->countWake(m_version, 2);
++    return Cycles(c->drowsyWake());
++}
++
++Cycles
++L2GatePort::toL0(Cycles lat)
++{
++    // MessageBuffer::enqueue sets the arrival to clockEdge() + latency.
++    Tick now = m_ctrl->clockEdge();
++    Tick arrival = std::max(now + m_ctrl->cyclesToTicks(lat), m_l0_arrival);
++    Cycles c = m_ctrl->ticksToCycles(arrival - now);
++    m_l0_arrival = now + m_ctrl->cyclesToTicks(c);
++    return c;
++}
++
++Tick
++L2GatePort::nextCycle() const
++{
++    return m_ctrl->clockEdge(Cycles(1));
++}
++
++void
++L2GatePort::queueEvict(Addr addr)
++{
++    MsgPtr msg = std::make_shared<BankPowerMsg>(
++        m_ctrl->clockEdge(), m_rs->getBlockSizeBytes(), m_rs, addr, m_version);
++    m_queue->enqueue(msg, m_ctrl->clockEdge(), m_ctrl->cyclesToTicks(Cycles(1)),
++                     m_rs->getRandomization(), m_rs->getWarmupEnabled());
++}
++
++} // namespace ruby
++} // namespace gem5
+diff --git a/src/mem/ruby/structures/L2GateController.py b/src/mem/ruby/structures/L2GateController.py
+new file mode 100644
+index 0000000..bd427b5
+--- /dev/null
++++ b/src/mem/ruby/structures/L2GateController.py
+@@ -0,0 +1,36 @@
++from m5.params import *
++from m5.SimObject import (
++    PyBindMethod,
++    SimObject,
++)
++
++
++class L2GateController(SimObject):
++    """Way gating of the private L2 caches (see L2GatePort.hh)."""
++
++    type = "L2GateController"
++    cxx_class = "gem5::ruby::L2GateController"
++    cxx_header = "mem/ruby/structures/L2GatePort.hh"
++    cxx_exports = [
++        PyBindMethod("wayOff"),
++        PyBindMethod("wayOn"),
++        PyBindMethod("waysOff"),
++        PyBindMethod("wayClosing"),
++        PyBindMethod("gatedBlocks"),
++        PyBindMethod("shadowHits"),
++        PyBindMethod("drowsyWakes"),
++        PyBindMethod("sleepingLines"),
++        PyBindMethod("setDrowsyAwake"),
++        PyBindMethod("drowsyAwake"),
++    ]
++
++    num_cores = Param.Int("Number of private L2 caches")
++    shadow_sets = Param.Int(0, "Shadow tags: sampled sets per L2 for the "
++                            "cost-benefit way rule (0 = none)")
++    drowsy_awake = Param.Int(-1, "Drowsy lines: the most recently used valid "
++                             "blocks of a set that stay awake; the other "
++                             "valid blocks sleep (-1 = no drowsy state); every L2 "
++                             "starts with it, setDrowsyAwake(core, k) "
++                             "changes one L2's k")
++    drowsy_wake = Param.Int(0, "Drowsy lines: extra cycles of a data "
++                            "response to the L1 from a sleeping block")
+diff --git a/src/mem/ruby/structures/L2GatePort.hh b/src/mem/ruby/structures/L2GatePort.hh
+new file mode 100644
+index 0000000..13bf0a3
+--- /dev/null
++++ b/src/mem/ruby/structures/L2GatePort.hh
+@@ -0,0 +1,210 @@
++/*
++ * Way gating of the private L2 caches (the L1Cache controllers of
++ * MESI_Three_Level), one unit per core. The mechanism follows the LLC way
++ * gating of BankPowerPort.hh; the LLC code is not touched.
++ *
++ * wayOff(core) closes the highest open way of that core's L2. The way takes
++ * no new block at once and the L2 keeps serving requests. One set per cycle,
++ * the block in that way is
++ *   moved into an empty open way of the set, or
++ *   exchanged with the least recently used block of the open ways when that
++ *   block is older (both in a stable state); the older block is then evicted
++ *   from the closing way, or
++ *   evicted itself.
++ * So each set loses its least recently used block, as an LRU cache with one
++ * way less would. Evictions go through the controller's gate queue and the
++ * protocol's own replacement path (the L1 copy is invalidated first, a dirty
++ * block is written to the LLC). The way is gated when it is empty.
++ * wayOn(core) opens the most recently gated way again (empty).
++ * At least one way stays open. The cache must use LRU replacement
++ * (CacheMemory::moveWay, CacheMemory::cacheProbe with a gated way).
++ *
++ * Shadow tags: with shadow_sets > 0, that many sets of each L2 (one per group
++ * of sets / shadow_sets consecutive sets, at a hashed place in the group)
++ * keep the line addresses of their last `assoc` demand requests in LRU order,
++ * whatever ways are gated. shadowHits(core, p) counts requests found at stack
++ * position p (0 = MRU); p = assoc counts those not found.
++ *
++ * Drowsy lines (on top of the way gating, as BankPowerPort.hh for the LLC):
++ * with drowsy_awake >= 0, in every set the k most recently used valid
++ * blocks are awake (k per L2: drowsy_awake at the start, then
++ * setDrowsyAwake) and the other valid blocks sleep with their data. An L1
++ * request (Load, Store) that finds its block asleep wakes it; a data response
++ * to the L1 from a sleeping block leaves drowsy_wake cycles later. The rank
++ * of a block is taken before the request makes it the most recently used (by
++ * last access, as the way gating's LRU). sleepingLines(core) counts the
++ * sleeping blocks now, for the power model.
++ *
++ * The buffer from the L2 to its L1 is ordered (strict FIFO), and a message
++ * may not arrive before the one ahead of it. Every message the L2 puts in it
++ * takes its latency from toL0: its own latency, or more so that it arrives
++ * no earlier than the message before it. The messages behind a woken
++ * block's data wait for it, as on an in-order channel. Without the drowsy
++ * state all those latencies are equal and nothing changes.
++ */
++
++#ifndef __MEM_RUBY_STRUCTURES_L2GATEPORT_HH__
++#define __MEM_RUBY_STRUCTURES_L2GATEPORT_HH__
++
++#include <functional>
++#include <vector>
++
++#include "base/statistics.hh"
++#include "base/types.hh"
++#include "mem/ruby/common/Address.hh"
++#include "params/L2GateController.hh"
++#include "sim/eventq.hh"
++#include "sim/sim_object.hh"
++
++namespace gem5
++{
++
++namespace ruby
++{
++
++class AbstractCacheEntry;
++class AbstractController;
++class CacheMemory;
++class MessageBuffer;
++class RubySystem;
++class L2GatePort;
++
++class L2GateController : public SimObject
++{
++  public:
++    PARAMS(L2GateController);
++    L2GateController(const Params &p);
++
++    static L2GateController *instance() { return s_instance; }
++
++    // Python interface. wayOff/wayOn return false if not allowed now.
++    bool wayOff(int core);
++    bool wayOn(int core);
++    int waysOff(int core) const { return m_units.at(core).waysOff; }
++    int wayClosing(int core) const { return m_units.at(core).closing; }
++    // Valid blocks in the gated ways of a core's L2 (must be 0).
++    int gatedBlocks(int core) const;
++    double shadowHits(int core, int pos) const;
++    // Drowsy lines, since the start. kind 0: L1 requests that found their
++    // block asleep; 1: those in the shadow tags' sampled sets; 2: data
++    // responses from a sleeping block; 3: L1 requests that found their block
++    // (asleep or not) in the sampled sets.
++    double drowsyWakes(int core, int kind) const;
++    // Valid blocks asleep now (0 without the drowsy state).
++    int sleepingLines(int core) const;
++    // Drowsy lines on (drowsy_awake >= 0); k of an L2, and a new k for it
++    // (the policy sets it at interval boundaries).
++    bool drowsyOn() const { return m_drowsy_awake >= 0; }
++    int drowsyAwake(int core) const { return m_units.at(core).awake; }
++    void setDrowsyAwake(int core, int k);
++    int drowsyWake() const { return m_drowsy_wake; }
++    void countWake(int core, int kind);
++
++    // Called by L2GatePort.
++    void registerPort(int core, L2GatePort *port);
++    void evictDone(int core);
++    int shadowSets() const { return m_shadow_sets; }
++    void shadowAccess(int core, int idx, Addr line, int assoc);
++
++  private:
++    struct Unit
++    {
++        L2GatePort *port = nullptr;
++        int waysOff = 0;      // gated ways: the highest waysOff ways
++        int closing = -1;     // way being emptied
++        int walkSet = 0;      // next set of the closing way to look at
++        int pending = 0;      // queued evictions of the closing way
++        Tick since = 0;
++        Tick closeStart = 0;
++        std::vector<std::vector<Addr>> shadow;
++        std::vector<uint64_t> shadowHist;
++        uint64_t wakes[4] = {0, 0, 0, 0};  // drowsyWakes kinds
++        int awake = -1;       // drowsy lines: awake blocks per set (k)
++    };
++
++    void walk();
++    void walkSet(int core, int64_t set);
++    void evict(int core, Addr addr);
++    void check(int core);
++    void account(int core);
++
++    static L2GateController *s_instance;
++    EventFunctionWrapper m_event;
++    const int m_shadow_sets;
++    const int m_drowsy_awake;
++    const int m_drowsy_wake;
++    std::vector<Unit> m_units;
++
++    struct L2GateStats : public statistics::Group
++    {
++        L2GateStats(L2GateController *ctrl);
++        void preDumpStats() override;
++
++        L2GateController *ctrl;
++        statistics::Vector wayOffs;
++        statistics::Vector wayOns;
++        statistics::Vector gatedWayTicks;
++        statistics::Vector wayBlocks;
++        statistics::Vector wayMovedToEmpty;
++        statistics::Vector wayMoved;
++        statistics::Vector wayEvicted;
++        statistics::Vector wayGated;
++        statistics::Vector wayCloseTicks;
++        statistics::Vector drowsyWakes;
++        statistics::Vector drowsyDataWakes;
++    } stats;
++};
++
++class L2GatePort
++{
++  public:
++    // stable: the protocol's test that a cache entry is in a stable state
++    // (a field of the SLICC entry type).
++    L2GatePort(int version, CacheMemory *cache, MessageBuffer *queue,
++               AbstractController *ctrl, RubySystem *rs,
++               std::function<bool(AbstractCacheEntry *)> stable);
++
++    // A gate-queue message: 1 = the block is in a closed way, evict it;
++    // 0 = it is gone or in an open way, drop the message.
++    int gateAction(Addr addr);
++    // A gate-queue message was dropped.
++    void gateDone();
++    // A demand request reached this L2 (hit or miss): shadow tags.
++    void shadowAccess(Addr addr);
++    // Drowsy lines: an L1 request found its block here, before the block
++    // becomes the most recently used (counts a wake if it was asleep).
++    void drowsyTouch(Addr addr);
++    // Drowsy lines: extra cycles of the data response for addr (0 if the
++    // block is awake); counts the wake.
++    Cycles wakeCycles(Addr addr);
++    // Latency of a message to the L1 (the ordered buffer): lat, or more
++    // so that it arrives no earlier than the message before it.
++    Cycles toL0(Cycles lat);
++
++    CacheMemory *cache() const { return m_cache; }
++    bool stable(AbstractCacheEntry *e) const { return m_stable(e); }
++    Tick nextCycle() const;
++    void queueEvict(Addr addr);
++
++  private:
++    L2GateController *ctl();
++    // Shadow tags: index of the sampled set of addr, -1 if not sampled.
++    int64_t shadowIndex(Addr addr);
++    // Drowsy lines: rank of addr's block among the valid blocks of its set
++    // by last access (0 = most recently used); -1 if not here.
++    int drowsyRank(Addr addr);
++
++    const int m_version;
++    CacheMemory *m_cache;
++    MessageBuffer *m_queue;
++    AbstractController *m_ctrl;
++    RubySystem *m_rs;
++    bool m_registered = false;
++    std::function<bool(AbstractCacheEntry *)> m_stable;
++    Tick m_l0_arrival = 0;    // arrival of the last message to the L1
++};
++
++} // namespace ruby
++} // namespace gem5
++
++#endif // __MEM_RUBY_STRUCTURES_L2GATEPORT_HH__
+diff --git a/src/mem/ruby/structures/RubyCache.py b/src/mem/ruby/structures/RubyCache.py
+index 4b1023f..69d8b36 100644
+--- a/src/mem/ruby/structures/RubyCache.py
++++ b/src/mem/ruby/structures/RubyCache.py
+@@ -27,19 +27,43 @@
+ from m5.objects.ReplacementPolicies import *
+ from m5.params import *
+ from m5.proxy import *
+-from m5.SimObject import SimObject
++from m5.SimObject import (
++    PyBindMethod,
++    SimObject,
++)
+ 
+ 
+ class RubyCache(SimObject):
+     type = "RubyCache"
+     cxx_class = "gem5::ruby::CacheMemory"
+     cxx_header = "mem/ruby/structures/CacheMemory.hh"
++    cxx_exports = [
++        PyBindMethod("gateLines"),
++        PyBindMethod("gateCount"),
++        PyBindMethod("drowsyBad"),
++        PyBindMethod("drowsyFilling"),
++    ]
+ 
+     size = Param.MemorySize("capacity in bytes")
+     assoc = Param.Int("")
+     replacement_policy = Param.BaseReplacementPolicy(TreePLRURP(), "")
+     start_index_bit = Param.Int(6, "index start, default 6 for 64-byte line")
+     is_icache = Param.Bool(False, "is instruction only cache")
++    drowsy_all = Param.Int(
++        -1,
++        "P2: drowsy lines, full model. In every set the k most recently "
++        "used blocks are awake and every other line sleeps; a sleeping "
++        "line powers up for every access to its data cells and is ready "
++        "this many cycles later (-1 = off; k from the controller's "
++        "drowsy_awake / setDrowsyAwake)",
++    )
++    line_gate = Param.Int(
++        -1,
++        "P2: line gating. The data cells of a line that holds no block "
++        "are off; a line that takes a block powers up at the "
++        "allocation and is ready this many cycles later (-1 = no line "
++        "gating)",
++    )
+     block_size = Param.MemorySize(
+         "0B", "block size in bytes. 0 means default RubyBlockSize"
+     )
+diff --git a/src/mem/ruby/structures/SConscript b/src/mem/ruby/structures/SConscript
+index f9287c3..f28eaff 100644
+--- a/src/mem/ruby/structures/SConscript
++++ b/src/mem/ruby/structures/SConscript
+@@ -48,6 +48,7 @@ SimObject('DirectoryMemory.py', sim_objects=['RubyDirectoryMemory'])
+ SimObject('RubyPrefetcher.py', sim_objects=['RubyPrefetcher'])
+ SimObject('WireBuffer.py', sim_objects=['RubyWireBuffer'])
+ SimObject('BankPowerController.py', sim_objects=['BankPowerController'])
++SimObject('L2GateController.py', sim_objects=['L2GateController'])
+ 
+ Source('DirectoryMemory.cc')
+ Source('CacheMemory.cc')
+@@ -60,6 +61,7 @@ Source('BankedArray.cc')
+ Source('ALUFreeListArray.cc')
+ Source('TBEStorage.cc')
+ Source('BankPower.cc')
++Source('L2Gate.cc')
+ DebugFlag('BankPower')
+ if env['CONF']['RUBY_PROTOCOL_CHI']:
+     Source('MN_TBETable.cc')
+diff --git a/src/python/gem5/components/cachehierarchies/ruby/caches/mesi_three_level/l2_cache.py b/src/python/gem5/components/cachehierarchies/ruby/caches/mesi_three_level/l2_cache.py
+index 212aca3..e215ad5 100644
+--- a/src/python/gem5/components/cachehierarchies/ruby/caches/mesi_three_level/l2_cache.py
++++ b/src/python/gem5/components/cachehierarchies/ruby/caches/mesi_three_level/l2_cache.py
+@@ -97,6 +97,7 @@ class L2Cache(MESI_Three_Level_L1Cache_Controller):
+     def connectQueues(self, network):
+         self.mandatoryQueue = MessageBuffer()
+         self.optionalQueue = MessageBuffer()
++        self.gateQueue = MessageBuffer()
+ 
+         # In the below terms, L2 are ruby backend terminology.
+         # They are L3 in stdlib.

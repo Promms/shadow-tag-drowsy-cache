@@ -76,6 +76,51 @@ parser.add_argument('--way-miss', choices=['fetch', 'demand'], default='fetch',
                          'from memory the bank started (primary misses only). demand: the LLC demand misses '
                          '(Ruby m_demand_misses: primary + secondary, i.e. also requests that join a fetch in '
                          'flight), the literal #misses(B) of [WF] Algorithm 1 line 5')
+parser.add_argument('--way-policy', choices=['waffle', 'cb', 'cb2'], default='waffle',
+                    help='--ways rule: waffle = [WF] Algorithm 1 (miss ratio thresholds), cb = cost-benefit '
+                         '(problem2/waffle_cb_policy.py; needs --shadow-sets), cb2 = its v2 (decide_v2)')
+parser.add_argument('--shadow-sets', type=int, default=0,
+                    help='LLC shadow tags: sampled sets per bank (0 = none); with --ways their counts '
+                         'per interval go to waffle.json')
+parser.add_argument('--l2-ways', action='store_true',
+                    help='way gating of the private L2s by the cb2 rule with the L2 numbers '
+                         '(problem2/l2_gate_policy.py); needs --ways, --lru and --l2-shadow-sets')
+parser.add_argument('--l2-shadow-sets', type=int, default=0,
+                    help='private L2 shadow tags: sampled sets per L2 (0 = none)')
+parser.add_argument('--l2-way-test', action='store_true',
+                    help='after each interval, shut down or turn on one way in random private L2s (check)')
+parser.add_argument('--drowsy-wake', type=int, default=-1, metavar='W',
+                    help='drowsy LLC lines on top of the way gating: in every set the k most recently used '
+                         'valid blocks stay awake, the other valid blocks sleep with their data; k per bank '
+                         'and interval by problem2/drowsy_policy.py; a data response from a sleeping block '
+                         'leaves W LLC cycles later (-1 = no drowsy state); needs --ways, --lru and --shadow-sets')
+parser.add_argument('--l2-drowsy-wake', type=int, default=-1, metavar='W',
+                    help='drowsy private-L2 lines on top of --l2-ways, as --drowsy-wake for the LLC: k per L2 '
+                         'and interval, W board cycles (-1 = no drowsy state)')
+parser.add_argument('--drowsy-all', action='store_true',
+                    help='drowsy lines, full model (RubyCache drowsy_all, patches/drowsy_all), for the LLC with '
+                         '--drowsy-wake and the private L2s with --l2-drowsy-wake: in every set the k most '
+                         'recently used blocks are awake and every other line sleeps, with or without a block; '
+                         'every access to the data cells of a sleeping line wakes it (hits, written-back '
+                         'data, forwards, replaced blocks); the line of a miss or an upgrade powers up when '
+                         'the request starts and stays awake until its response. llc_sleeping / l2_sleeping '
+                         'then count every sleeping line and llc_wakes / l2_wakes every wake; llc_drowsy_bad / '
+                         'l2_drowsy_bad per record are the lines whose state differs from the rules (must be '
+                         '0), llc_drowsy_filling / l2_drowsy_filling the lines of requests under way; needs '
+                         '--no-way-close and no line gating')
+parser.add_argument('--line-gate', type=int, default=-1, metavar='W',
+                    help='power gating of the empty LLC lines: the data cells of a line that holds no block are '
+                         'off; a line powers up when a block is allocated to it (at the miss) and is ready W '
+                         'cycles later, and the response that carries the block waits for it (RubyCache '
+                         'line_gate, patches/line_gate; -1 = none); llc_gate_* per record go to waffle.json; '
+                         'needs --ways, --no-way-close and a warm-up')
+parser.add_argument('--l2-line-gate', type=int, default=-1, metavar='W',
+                    help='the same for the private L2s (l2_gate_* in waffle.json); needs --l2-ways, '
+                         '--no-way-close and a warm-up')
+parser.add_argument('--no-way-close', action='store_true',
+                    help='experiment: the way rules run and log their commands (LLC, and the private L2s with '
+                         '--l2-ways), but no way is closed or opened, so the capacity stays fixed; logged commands '
+                         'show as refused. Lets --drowsy-wake / --l2-drowsy-wake run alone; needs --ways')
 parser.add_argument('--fg-dvfs', action='store_true',
                     help='step 8: WaFFLe fine-grained DVFS ([WF] Algorithm 2): a core runs at the low '
                          'point while the LLC fetches a block for it; needs restore mode and --trace')
@@ -130,7 +175,17 @@ else:
     hierarchy = MESIThreeLevelMesh(l1i_size='64KiB', l1i_assoc=4, l1d_size='64KiB',
                                    l1d_assoc=4, l2_size='256KiB', l2_assoc=8,
                                    l3_size='1MiB', l3_assoc=16,
-                                   deadlock_threshold=watchdog, lru=args.lru)
+                                   deadlock_threshold=watchdog, lru=args.lru,
+                                   shadow_sets=args.shadow_sets,
+                                   l2_gate=args.l2_ways or args.l2_way_test,
+                                   l2_shadow_sets=args.l2_shadow_sets,
+                                   # drowsy lines: every line awake until the policy's first k
+                                   drowsy_awake=16 if args.drowsy_wake >= 0 else -1,
+                                   drowsy_wake=max(args.drowsy_wake, 0),
+                                   l2_drowsy_awake=8 if args.l2_drowsy_wake >= 0 else -1,
+                                   l2_drowsy_wake=max(args.l2_drowsy_wake, 0),
+                                   line_gate=args.line_gate, l2_line_gate=args.l2_line_gate,
+                                   drowsy_all=args.drowsy_all)
 
 if args.mode in ('checkpoint', 'forward', 'lpprofile', 'lpsave'):
     processor = SimpleProcessor(cpu_type=CPUTypes.ATOMIC, isa=ISA.X86, num_cores=CORES)
@@ -143,6 +198,27 @@ board = X86Board(
     clk_freq='3GHz', processor=processor,
     memory=getattr(gem5_memory, SPEC['memory']['gem5_class'])(size=SPEC['memory']['size']),
     cache_hierarchy=hierarchy)
+assert not args.shadow_sets or args.levels == 'three', 'shadow tags: three-level LLC only'
+assert args.way_policy == 'waffle' or args.shadow_sets, '--way-policy cb needs --shadow-sets'
+assert not (args.l2_ways or args.l2_way_test) or (args.levels == 'three' and args.lru), \
+    'L2 way gating: three-level hierarchy with --lru'
+assert not args.l2_ways or (args.ways and args.l2_shadow_sets), '--l2-ways needs --ways and --l2-shadow-sets'
+assert args.drowsy_wake < 0 or (args.ways and args.lru and args.shadow_sets), \
+    '--drowsy-wake needs --ways, --lru and --shadow-sets'
+assert args.l2_drowsy_wake < 0 or args.l2_ways, '--l2-drowsy-wake needs --l2-ways'
+assert args.line_gate < 0 or args.ways, '--line-gate needs --ways'
+assert args.l2_line_gate < 0 or args.l2_ways, '--l2-line-gate needs --l2-ways'
+assert (args.line_gate < 0 and args.l2_line_gate < 0) or (
+    args.no_way_close and not args.policy and (args.warmup or args.warmup_marker)), \
+    'line gating needs --no-way-close (a closed way is not handled), no bank policy and a warm-up ' \
+    '(the first line count is taken at its end)'
+assert not args.drowsy_all or (
+    (args.drowsy_wake >= 0 or args.l2_drowsy_wake >= 0) and args.no_way_close and not args.policy
+    and args.line_gate < 0 and args.l2_line_gate < 0), \
+    '--drowsy-all needs --drowsy-wake or --l2-drowsy-wake, --no-way-close (a closed way is not handled), ' \
+    'no bank policy and no line gating'
+assert not args.no_way_close or args.ways, '--no-way-close needs --ways'
+assert args.drowsy_wake != 0 and args.l2_drowsy_wake != 0, 'drowsy lines: W of at least 1 cycle (the rule divides by W)'
 if args.gdvfs is not None:
     # Step 6 (C1): one clock/voltage domain per core with the two GDVFS points.
     # Only the core changes clock; its Ruby L1/L2 stay on the Ruby clock. The
@@ -286,6 +362,22 @@ def way_test_command(rng):
     return (' '.join(done) + f' gated {[bpc.waysOff(b) for b in range(CORES)]}'
             f' closing {[bpc.wayClosing(b) for b in range(CORES)]}'
             f' left {[bpc.gatedBlocks(b) for b in range(CORES)]}')
+
+
+def l2_way_test_command(rng):
+    """In half of the private L2s: one way back on, or one more way off (up to
+    4, as l2_gate_policy.py). Reports as way_test_command."""
+    gate = hierarchy.ruby_system.l2_gate
+    done = []
+    for c in sorted(rng.sample(range(CORES), CORES // 2)):
+        off = gate.waysOff(c)
+        if off and rng.random() < 0.3:
+            done.append(f'{c}+{int(gate.wayOn(c))}')
+        elif off < 4:
+            done.append(f'{c}-{int(gate.wayOff(c))}')
+    return (' '.join(done) + f' gated {[gate.waysOff(c) for c in range(CORES)]}'
+            f' closing {[gate.wayClosing(c) for c in range(CORES)]}'
+            f' left {[gate.gatedBlocks(c) for c in range(CORES)]}')
 
 
 BANK = re.compile(r'ruby_system\.(?:l3|l2)_controllers(\d+)\.L2cache\.m_demand_accesses\s+(\d+)')
@@ -557,17 +649,110 @@ else:
             # low point, in a voltage ramp, event shares in them, down/up pairs];
             # a low period is counted in the record in which it ends.
             from problem2.waffle_policy import decide
+            from problem2 import waffle_cb_policy
             assert args.levels == 'three', 'WaFFLe runs use the three-level hierarchy'
             way_steps = 2_000_000 // args.trace           # [WF] Interval in records
             wf = {'acc': [0.0] * CORES, 'dmiss': [0.0] * CORES, 'fetch': [0.0] * CORES, 'start': [0] * CORES,
                   'fg': [[0.0] * 5 for _ in range(CORES)]}
-            waffle_log = {'interval_records': way_steps, 'miss_source': args.way_miss, 'ways_off': [], 'fg': [],
-                          'fg_fetches': [], 'way_log': []}
+            waffle_log = {'interval_records': way_steps, 'miss_source': args.way_miss, 'ways_off': [], 'fg': [], 'fg_fetches': [],
+                          'way_log': [], 'way_policy': args.way_policy, 'shadow_sets': args.shadow_sets}
+            if args.no_way_close:
+                waffle_log['no_way_close'] = True
+            SH = 17                                       # stack positions 0..15 and not found
+            shadow_now = lambda: [[hierarchy.ruby_system.bank_power.shadowHits(b, p) for p in range(SH)]
+                                  for b in range(CORES)]
+            wf['shadow'] = [[0.0] * SH for _ in range(CORES)]
+            if args.l2_ways:
+                # Private L2 way gating: l2_ways_off and l2_log as ways_off and
+                # way_log, per core (shadow: stack positions 0..7 and not found;
+                # left: blocks in gated ways, must be 0).
+                from problem2 import l2_gate_policy
+                L2SH = l2_gate_policy.L2_ASSOC + 1
+                l2_shadow_now = lambda: [[hierarchy.ruby_system.l2_gate.shadowHits(c, p) for p in range(L2SH)]
+                                         for c in range(CORES)]
+                wf['l2_shadow'], wf['l2_start'] = [[0.0] * L2SH for _ in range(CORES)], [0] * CORES
+                wf['l2_acc'], wf['l2_miss'] = [0.0] * CORES, [0.0] * CORES
+                waffle_log.update({'l2_ways_off': [], 'l2_log': [], 'l2_shadow_sets': args.l2_shadow_sets})
+            if args.drowsy_wake >= 0 or args.l2_drowsy_wake >= 0:
+                # k per bank / L2 for the next interval: problem2/drowsy_policy.py
+                # (way_log / l2_log entries: 'k' in force in the interval, and
+                # after the way commands 'off_next' and the chosen 'k_next').
+                from problem2 import drowsy_policy
+            if args.drowsy_wake >= 0:
+                # Drowsy LLC lines: llc_sleeping per record and bank, the
+                # sleeping blocks the record starts with over the sets (way
+                # equivalents, as ways_off), and llc_wakes, the wakes in the
+                # record (wake energy, p2_thermal); per interval in way_log the
+                # wakes (L1 requests that found their block asleep), those in
+                # the shadow tags' sampled sets, and data responses from a
+                # sleeping block.
+                bp = hierarchy.ruby_system.bank_power
+                wakes_now = lambda: [[bp.drowsyWakes(b, j) for j in range(3)] for b in range(CORES)]
+                sleep_now = lambda: [bp.sleepingLines(b) / 1024 for b in range(CORES)]   # 1024 sets per bank
+                wf['wakes'], wf['sleep'] = [[0.0] * 3 for _ in range(CORES)], [0.0] * CORES
+                wf['rec_wakes'] = [0.0] * CORES
+                d_lim = drowsy_policy.llc_limits(drowsy_policy.R, args.drowsy_wake)
+                waffle_log.update({'drowsy_wake': args.drowsy_wake, 'drowsy_rule_r': drowsy_policy.R,
+                                   'drowsy_limits': d_lim, 'llc_sleeping': [], 'llc_wakes': []})
+                if args.drowsy_all:
+                    # full model (patches/drowsy_all): llc_sleeping counts every line that is
+                    # not awake and llc_wakes every power-up of a sleeping line (the
+                    # controller reads both from the caches); llc_drowsy_bad per record and
+                    # bank, the lines whose state differs from the rules at its end (must be 0);
+                    # llc_drowsy_filling, the lines awake for a request under way at its end
+                    waffle_log.update({'drowsy_all': True, 'llc_drowsy_bad': [], 'llc_drowsy_filling': []})
+            if args.l2_drowsy_wake >= 0:
+                # Drowsy private-L2 lines, as the LLC's: l2_sleeping and l2_wakes
+                # per record and core (sleeping blocks over the L2 sets); per
+                # interval in l2_log wakes, wakes_sampled, data_wakes and
+                # touches_sampled (L1 requests that found their block in the
+                # sampled sets).
+                gate = hierarchy.ruby_system.l2_gate
+                l2_wakes_now = lambda: [[gate.drowsyWakes(c, j) for j in range(4)] for c in range(CORES)]
+                l2_sleep_now = lambda: [gate.sleepingLines(c) / l2_gate_policy.L2_SETS for c in range(CORES)]
+                wf['l2_wakes'], wf['l2_sleep'] = [[0.0] * 4 for _ in range(CORES)], [0.0] * CORES
+                wf['l2_rec_wakes'] = [0.0] * CORES
+                l2_d_lim = drowsy_policy.l2_limits(drowsy_policy.R, args.l2_drowsy_wake)
+                waffle_log.update({'l2_drowsy_wake': args.l2_drowsy_wake, 'l2_drowsy_rule_r': drowsy_policy.R,
+                                   'l2_drowsy_limits': l2_d_lim, 'l2_sleeping': [], 'l2_wakes': []})
+                if args.drowsy_all:
+                    waffle_log.update({'drowsy_all': True, 'l2_drowsy_bad': [], 'l2_drowsy_filling': []})
+            gates = {}
+            if args.line_gate >= 0 or args.l2_line_gate >= 0:
+                # Line gating (patches/line_gate), per record and LLC bank (llc_gate_*) /
+                # private L2 (l2_gate_*): off, the lines that are off at the record's start
+                # over the sets (way equivalents, as llc_sleeping; p2_thermal takes their
+                # data-cell leakage out); kept, the empty lines kept on for a coming block
+                # then; bad, the lines with a block that are off (must be 0); ups, the
+                # power-ups in the record (p2_thermal charges each); waits, per record
+                # [responses that waited for a power-up, the cycles they waited].
+                ruby = hierarchy.ruby_system
+                if args.line_gate >= 0:
+                    gates['llc'] = ([c.L2cache for c in ruby.l3_controllers], 1024)   # 1024 sets per bank
+                if args.l2_line_gate >= 0:
+                    gates['l2'] = ([c.cache for c in ruby.l2_controllers], l2_gate_policy.L2_SETS)
+                gate_lines = lambda u: [[c.gateLines(kind) / gates[u][1] for c in gates[u][0]] for kind in range(3)]
+                gate_counts = lambda u: [[c.gateCount(kind) for c in gates[u][0]] for kind in (0, 2, 3)]
+                waffle_log.update({'line_gate': args.line_gate, 'l2_line_gate': args.l2_line_gate})
+                for u in gates:
+                    # the warm-up has ended (asserted above): the counts start here
+                    wf[u + '_gate'], wf[u + '_gate_n'] = gate_lines(u), gate_counts(u)
+                    waffle_log.update({f'{u}_gate_{key}': [] for key in ('off', 'kept', 'bad', 'ups', 'waits')})
             if args.warmup or args.warmup_marker:
                 # The controllers count from the start of the simulation, so the
                 # differences start after the warm-up (without one all are 0;
                 # the system does not exist yet then).
                 wf['fetch'] = [hierarchy.ruby_system.bank_power.fetches(b) for b in range(CORES)]
+                if args.shadow_sets:
+                    wf['shadow'] = shadow_now()
+                if args.l2_ways:
+                    wf['l2_shadow'] = l2_shadow_now()
+                if args.drowsy_wake >= 0:
+                    wf['wakes'], wf['sleep'] = wakes_now(), sleep_now()
+                    wf['rec_wakes'] = [w[0] for w in wf['wakes']]
+                if args.l2_drowsy_wake >= 0:
+                    wf['l2_wakes'], wf['l2_sleep'] = l2_wakes_now(), l2_sleep_now()
+                    wf['l2_rec_wakes'] = [w[0] for w in wf['l2_wakes']]
                 if args.fg_dvfs:
                     wf['fg'] = [[board.fg_dvfs.lowFreqTicks(c), board.fg_dvfs.rampTicks(c),
                                  board.fg_dvfs.lowFreqInsts(c), board.fg_dvfs.downs(c),
@@ -577,6 +762,26 @@ else:
                 bpc = hierarchy.ruby_system.bank_power
                 rec, k = trace.records[-1], len(waffle_log['ways_off'])
                 waffle_log['ways_off'].append(wf['start'])
+                if args.drowsy_wake >= 0:
+                    waffle_log['llc_sleeping'].append(wf['sleep'])
+                    now = [bpc.drowsyWakes(b, 0) for b in range(CORES)]
+                    waffle_log['llc_wakes'].append([a - b for a, b in zip(now, wf['rec_wakes'])])
+                    wf['rec_wakes'] = now
+                    if args.drowsy_all:
+                        waffle_log['llc_drowsy_bad'].append(
+                            [c.L2cache.drowsyBad() for c in hierarchy.ruby_system.l3_controllers])
+                        waffle_log['llc_drowsy_filling'].append(
+                            [c.L2cache.drowsyFilling() for c in hierarchy.ruby_system.l3_controllers])
+                for u in gates:
+                    # the record that ended: its lines at the start and its counts; then
+                    # the lines the next record starts with (nothing below changes a line)
+                    for key, row in zip(('off', 'kept', 'bad'), wf[u + '_gate']):
+                        waffle_log[f'{u}_gate_{key}'].append(row)
+                    now = gate_counts(u)
+                    ups, waits, cycles = ([a - b for a, b in zip(n, o)] for n, o in zip(now, wf[u + '_gate_n']))
+                    waffle_log[f'{u}_gate_ups'].append(ups)
+                    waffle_log[f'{u}_gate_waits'].append([sum(waits), sum(cycles)])
+                    wf[u + '_gate'], wf[u + '_gate_n'] = gate_lines(u), now
                 if args.fg_dvfs:
                     ticks, row, fetches = args.trace * CYCLE_TICKS, [], []
                     for c in range(CORES):
@@ -602,12 +807,108 @@ else:
                         misses = ([a - b for a, b in zip(fetch, wf['fetch'])] if args.way_miss == 'fetch'
                                   else list(wf['dmiss']))
                         off = [bpc.waysOff(b) + (bpc.wayClosing(b) >= 0) for b in range(CORES)]
-                        done = {str(b): [c, bool(bpc.wayOff(b) if c == 'off' else bpc.wayOn(b))]
-                                for b, c in decide(wf['acc'], misses, off).items()}
-                        waffle_log['way_log'].append({'record': k, 'accesses': wf['acc'], 'misses': misses,
-                                                      'off': off, 'commands': done})
+                        entry = {'record': k, 'accesses': wf['acc'], 'misses': misses, 'off': off}
+                        if args.shadow_sets:
+                            now = shadow_now()
+                            entry['shadow'] = [[a - b for a, b in zip(n, s)] for n, s in zip(now, wf['shadow'])]
+                            wf['shadow'] = now
+                        if args.drowsy_wake >= 0:
+                            now = wakes_now()
+                            for j, key in enumerate(('wakes', 'wakes_sampled', 'data_wakes')):
+                                entry[key] = [n[j] - s[j] for n, s in zip(now, wf['wakes'])]
+                            wf['wakes'] = now
+                        if args.way_policy == 'cb':
+                            scale = 1024 // args.shadow_sets  # 1 MiB 16-way bank: 1024 sets
+                            cmds = waffle_cb_policy.decide(entry['shadow'], off, scale)
+                        elif args.way_policy == 'cb2':
+                            window = [e['shadow'] for e in waffle_log['way_log'][-(waffle_cb_policy.WIN - 1):]]
+                            cmds = waffle_cb_policy.decide_v2(window + [entry['shadow']], off,
+                                                              1024 // args.shadow_sets)
+                        else:
+                            cmds = decide(wf['acc'], misses, off)
+                        def way_cmd(b, c):
+                            if args.no_way_close:
+                                return False                  # logged, not carried out
+                            if c == 'off':
+                                return bool(bpc.wayOff(b))
+                            if c == 'on':
+                                return bool(bpc.wayOn(b))
+                            while bpc.wayOn(b):               # 'open' (cb2): every closed way
+                                pass
+                            return bpc.waysOff(b) == 0
+                        entry['commands'] = {str(b): [c, way_cmd(b, c)] for b, c in cmds.items()}
+                        waffle_log['way_log'].append(entry)
+                        if args.drowsy_wake >= 0:
+                            # k per bank for the next interval, after the way commands
+                            entry['k'] = [bpc.drowsyAwake(b) for b in range(CORES)]
+                            entry['off_next'] = [bpc.waysOff(b) + (bpc.wayClosing(b) >= 0) for b in range(CORES)]
+                            window = [e['shadow'] for e in waffle_log['way_log'][-waffle_cb_policy.WIN:]]
+                            entry['k_next'] = drowsy_policy.decide_k(window, entry['off_next'], 1024 // args.shadow_sets,
+                                                                     *d_lim, 16)
+                            for b, kb in enumerate(entry['k_next']):
+                                bpc.setDrowsyAwake(b, kb)
                         wf['acc'], wf['dmiss'], wf['fetch'] = [0.0] * CORES, [0.0] * CORES, fetch
                 wf['start'] = [bpc.waysOff(b) for b in range(CORES)]
+                if args.drowsy_wake >= 0:
+                    wf['sleep'] = sleep_now()
+                if args.l2_ways:
+                    gate = hierarchy.ruby_system.l2_gate
+                    waffle_log['l2_ways_off'].append(wf['l2_start'])
+                    if args.l2_drowsy_wake >= 0:
+                        waffle_log['l2_sleeping'].append(wf['l2_sleep'])
+                        now = [gate.drowsyWakes(c, 0) for c in range(CORES)]
+                        waffle_log['l2_wakes'].append([a - b for a, b in zip(now, wf['l2_rec_wakes'])])
+                        wf['l2_rec_wakes'] = now
+                        if args.drowsy_all:
+                            waffle_log['l2_drowsy_bad'].append(
+                                [c.cache.drowsyBad() for c in hierarchy.ruby_system.l2_controllers])
+                            waffle_log['l2_drowsy_filling'].append(
+                                [c.cache.drowsyFilling() for c in hierarchy.ruby_system.l2_controllers])
+                    for c in range(CORES):
+                        l2 = f'board.cache_hierarchy.ruby_system.l2_controllers{c}.cache.'
+                        wf['l2_acc'][c] += float(rec.get(l2 + 'm_demand_accesses', 0))
+                        wf['l2_miss'][c] += float(rec.get(l2 + 'm_demand_misses', 0))
+                    if (k + 1) % way_steps == 0:
+                        now = l2_shadow_now()
+                        shadow = [[a - b for a, b in zip(n, s)] for n, s in zip(now, wf['l2_shadow'])]
+                        wf['l2_shadow'] = now
+                        off = [gate.waysOff(c) + (gate.wayClosing(c) >= 0) for c in range(CORES)]
+                        window = [e['shadow'] for e in waffle_log['l2_log'][-(waffle_cb_policy.WIN - 1):]]
+                        cmds = l2_gate_policy.decide_l2(window + [shadow], off,
+                                                        l2_gate_policy.L2_SETS // args.l2_shadow_sets)
+                        def l2_cmd(c, cmd):
+                            if args.no_way_close:
+                                return False                  # logged, not carried out
+                            if cmd == 'off':
+                                return bool(gate.wayOff(c))
+                            while gate.wayOn(c):              # 'open': every closed way
+                                pass
+                            return gate.waysOff(c) == 0
+                        l2_extra = {}
+                        if args.l2_drowsy_wake >= 0:
+                            now = l2_wakes_now()
+                            for j, key in enumerate(('wakes', 'wakes_sampled', 'data_wakes', 'touches_sampled')):
+                                l2_extra[key] = [n[j] - s[j] for n, s in zip(now, wf['l2_wakes'])]
+                            wf['l2_wakes'] = now
+                        waffle_log['l2_log'].append({
+                            'record': k, 'accesses': wf['l2_acc'], 'misses': wf['l2_miss'], 'off': off,
+                            'shadow': shadow, 'left': [gate.gatedBlocks(c) for c in range(CORES)],
+                            'commands': {str(c): [cmd, l2_cmd(c, cmd)] for c, cmd in cmds.items()}, **l2_extra})
+                        if args.l2_drowsy_wake >= 0:
+                            # k per L2 for the next interval, after the way commands
+                            e2 = waffle_log['l2_log'][-1]
+                            e2['k'] = [gate.drowsyAwake(c) for c in range(CORES)]
+                            e2['off_next'] = [gate.waysOff(c) + (gate.wayClosing(c) >= 0) for c in range(CORES)]
+                            window = [e['shadow'] for e in waffle_log['l2_log'][-waffle_cb_policy.WIN:]]
+                            e2['k_next'] = drowsy_policy.decide_k(window, e2['off_next'],
+                                                                  l2_gate_policy.L2_SETS // args.l2_shadow_sets,
+                                                                  *l2_d_lim, l2_gate_policy.L2_ASSOC)
+                            for c, kc in enumerate(e2['k_next']):
+                                gate.setDrowsyAwake(c, kc)
+                        wf['l2_acc'], wf['l2_miss'] = [0.0] * CORES, [0.0] * CORES
+                    wf['l2_start'] = [gate.waysOff(c) for c in range(CORES)]
+                    if args.l2_drowsy_wake >= 0:
+                        wf['l2_sleep'] = l2_sleep_now()
         ended = False
         while left != 0 and not ended:
             first = len(trace.records) if trace else 0
@@ -680,6 +981,8 @@ else:
                 print('P2_BANK ' + bank_test_command(rng), flush=True)
             if args.way_test:
                 print('P2_WAY ' + way_test_command(rng), flush=True)
+            if args.l2_way_test:
+                print('P2_L2WAY ' + l2_way_test_command(rng), flush=True)
             left -= 1
     else:
         # run(max_ticks) is per call and sticks, so reset it when running to ROI end

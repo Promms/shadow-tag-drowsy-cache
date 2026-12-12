@@ -11,6 +11,7 @@ Based on the stdlib MESIThreeLevelCacheHierarchy. Changes:
 """
 from m5.objects import (LRURP, BankPowerController, DerivedClockDomain, DMASequencer,
                         RubyPortProxy, RubySequencer, RubySystem)
+import m5.objects
 
 from gem5.components.cachehierarchies.ruby.abstract_ruby_cache_hierarchy import (
     AbstractRubyCacheHierarchy,
@@ -37,7 +38,10 @@ class MESIThreeLevelMesh(MESIThreeLevelCacheHierarchy):
                  l2_size, l2_assoc, l3_size, l3_assoc, cols=4, rows=4,
                  router_latency=1, link_latency=1,
                  l1_to_l2_latency=6, l3_response_latency=2,
-                 deadlock_threshold=None, lru=False):
+                 deadlock_threshold=None, lru=False, shadow_sets=0, l2_gate=False,
+                 l2_shadow_sets=0, drowsy_awake=-1, drowsy_wake=0,
+                 l2_drowsy_awake=-1, l2_drowsy_wake=0,
+                 line_gate=-1, l2_line_gate=-1, drowsy_all=False):
         """Defaults are the team baseline (plan section 2).
         O3 pointer chase: L1 3, L2 11, LLC 31 + 4 per hop.
 
@@ -48,7 +52,16 @@ class MESIThreeLevelMesh(MESIThreeLevelCacheHierarchy):
         (stdlib 2).
         lru: the private L2 and the LLC banks replace by LRU ([WF] Table 1,
         WaFFLe runs). Without it they keep Ruby's default, TreePLRU, as in
-        every GDP run; the stdlib sets LRU for the L1 caches either way."""
+        every GDP run; the stdlib sets LRU for the L1 caches either way.
+        drowsy_awake, drowsy_wake: drowsy LLC lines (BankPowerController);
+        l2_drowsy_awake, l2_drowsy_wake: drowsy private-L2 lines
+        (L2GateController, needs l2_gate); -1 = none.
+        line_gate, l2_line_gate: power gating of the empty lines of the LLC
+        banks / the private L2s, cycles of a line's power-up (RubyCache
+        line_gate, patches/line_gate); -1 = none.
+        drowsy_all: drowsy lines, full model (RubyCache drowsy_all,
+        patches/drowsy_all), on the LLC banks with drowsy_awake >= 0 and on
+        the private L2s with l2_drowsy_awake >= 0, with their wake cycles."""
         super().__init__(l1i_size, l1i_assoc, l1d_size, l1d_assoc,
                          l2_size, l2_assoc, l3_size, l3_assoc,
                          num_l3_banks=cols * rows)
@@ -59,6 +72,12 @@ class MESIThreeLevelMesh(MESIThreeLevelCacheHierarchy):
         self._l1_to_l2_latency = l1_to_l2_latency
         self._l3_response_latency = l3_response_latency
         self._lru = lru
+        self._shadow_sets = shadow_sets
+        self._l2_gate, self._l2_shadow_sets = l2_gate, l2_shadow_sets
+        self._drowsy_awake, self._drowsy_wake = drowsy_awake, drowsy_wake
+        self._l2_drowsy_awake, self._l2_drowsy_wake = l2_drowsy_awake, l2_drowsy_wake
+        self._line_gate, self._l2_line_gate = line_gate, l2_line_gate
+        self._drowsy_all = drowsy_all
 
     def incorporate_cache(self, board):
         AbstractRubyCacheHierarchy.incorporate_cache(self, board)
@@ -115,6 +134,10 @@ class MESIThreeLevelMesh(MESIThreeLevelCacheHierarchy):
             l2.bufferToL0 = l1.bufferFromL1
             if self._lru:
                 l2.cache.replacement_policy = LRURP()
+            if self._l2_line_gate >= 0:
+                l2.cache.line_gate = self._l2_line_gate
+            if self._drowsy_all and self._l2_drowsy_awake >= 0:
+                l2.cache.drowsy_all = self._l2_drowsy_wake
             self._l2_controllers.append(l2)
 
         self._l3_controllers = [L3Cache(self._l3_size, self._l3_assoc, network,
@@ -124,8 +147,29 @@ class MESIThreeLevelMesh(MESIThreeLevelCacheHierarchy):
             l3.l2_response_latency = self._l3_response_latency
             if self._lru:
                 l3.L2cache.replacement_policy = LRURP()
+            if self._line_gate >= 0:
+                l3.L2cache.line_gate = self._line_gate
+            if self._drowsy_all and self._drowsy_awake >= 0:
+                l3.L2cache.drowsy_all = self._drowsy_wake
         # Bank power gating (step 3). Does nothing until Python sends a command.
-        self.ruby_system.bank_power = BankPowerController(num_banks=tiles)
+        # shadow_sets > 0: shadow tags for the cost-benefit way rule
+        self.ruby_system.bank_power = BankPowerController(num_banks=tiles,
+                                                          shadow_sets=self._shadow_sets)
+        # Drowsy LLC lines: set only when asked for (a gem5 without the drowsy
+        # patch still runs the other configurations).
+        if self._drowsy_awake >= 0:
+            self.ruby_system.bank_power.drowsy_awake = self._drowsy_awake
+            self.ruby_system.bank_power.drowsy_wake = self._drowsy_wake
+        # LLC way shutdown in LRU order: set only when asked for, as above.
+        # Way gating of the private L2s (problem2/l2_gate_policy.py). Only made
+        # when asked for, so other runs keep their configuration (and a gem5
+        # without the L2 gating patch still runs them).
+        if self._l2_gate:
+            self.ruby_system.l2_gate = m5.objects.L2GateController(
+                num_cores=tiles, shadow_sets=self._l2_shadow_sets)
+            if self._l2_drowsy_awake >= 0:
+                self.ruby_system.l2_gate.drowsy_awake = self._l2_drowsy_awake
+                self.ruby_system.l2_gate.drowsy_wake = self._l2_drowsy_wake
 
         self._directory_controllers = [
             Directory(network, line, rng, port) for rng, port in board.get_mem_ports()

@@ -3,8 +3,14 @@
 # Each argument is APP:POLICY; all given runs start at once (WSL memory: about
 # 4.6 GB each). POLICY: none, p1, p2, gdvfs, gdp1 (= GDVFS + P1), gdp2, and for
 # WaFFLe (plan step 8) base (no technique), ws (way shutdown), fgdvfs, waffle
-# (both). The WaFFLe runs use LRU caches ([WF] Table 1) and their own start
-# state $P/start_base/APP.steady (the base run's steady state).
+# (both), and cb-drowsy (the proposal: cost-benefit way rule with shadow tags
+# for the LLC and the private L2s, problem2/waffle_cb_policy.py and
+# l2_gate_policy.py, that logs its commands but closes no way, plus drowsy LLC
+# and private-L2 lines with k per bank / L2 from problem2/drowsy_policy.py, a
+# 1-cycle wake and the full drowsy model; gem5 with
+# patches/p2-shadow-tag-drowsy.patch). The WaFFLe runs use LRU caches ([WF]
+# Table 1) and their own start state $P/start_base/APP.steady (the base run's
+# steady state).
 # Per run: O3 warm-up 50M cycles, then 20 x T = 5M cycles with 0.1M-cycle power
 # records. P1/P2 move blocks (--migrate) and hold every request to a bank
 # while it turns off (--hold-requests, GDP 4.1.1). GDVFS uses the threshold below and
@@ -64,6 +70,8 @@ for run in "$@"; do
     ws) extra="--lru --ways" ;;
     fgdvfs) extra="--lru --fg-dvfs" ;;
     waffle) extra="--lru --ways --fg-dvfs" ;;
+    cb-drowsy) extra="--lru --ways --no-way-close --way-policy cb2 --shadow-sets 128 --l2-ways --l2-shadow-sets 64"
+               extra="$extra --drowsy-wake 1 --l2-drowsy-wake 1 --drowsy-all" ;;
     *) echo "unknown policy $pol"; exit 1 ;;
   esac
   (cd $GEM5 && /usr/bin/time -f "%e s %M KB" ${DRY:-} build/X86_P2/gem5.opt -d $out --stats-file=stats.txt.gz "$HERE/p2_fs.py" three restore \
@@ -102,7 +110,7 @@ for run in "$@"; do
     python3 -c "import json,sys; e={x['event']: x['sim_tick'] for x in json.load(open(sys.argv[1]))}; print('   measured cycles (warm-up marker to end marker): %d' % ((e['marker_end'] - e['warmup_end']) // 333))" $out/phases.json 2>/dev/null
   else
     start=$P/$S/${app}.steady
-    case $pol in base|ws|fgdvfs|waffle) start=$P/${S}_base/${app}.steady ;; esac
+    case $pol in base|ws|fgdvfs|waffle|cb-drowsy) start=$P/${S}_base/${app}.steady ;; esac
     last=1
   fi
   [ -f $out/waffle.json ] && python3 "$HERE/waffle_replay.py" $out | tail -3

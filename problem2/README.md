@@ -6,6 +6,9 @@ GDP와 WaFFLe 구현. 빌드와 실행 방법은 [저장소 README](../README.md
 | --- | --- |
 | `gdp_policy.py` | GDP P1·P2 뱅크 정책 ([GDP] Algorithm 1·2) |
 | `waffle_policy.py` | WaFFLe way 끄기 정책 ([WF] Algorithm 1) |
+| `waffle_cb_policy.py` | 제안: LLC way 끄기 비용-이득 규칙(shadow tag의 LRU 위치별 hit로 누설 절감과 미스 비용 비교) |
+| `l2_gate_policy.py` | 제안: 같은 규칙의 private L2 판 |
+| `drowsy_policy.py` | 제안: LLC 뱅크·private L2마다 구간마다 깨어 있는 줄 수 k를 정하는 비용 규칙 |
 | `p2_mcpat.py` | gem5 통계 → McPAT 입력 |
 | `p2_energy.py` | McPAT로 만든 이벤트당 에너지 모델과 선형성 확인 |
 | `p2_thermal.py` | 구간별 블록 전력, 온도별 누설, floorplan, HotSpot transient 계산 |

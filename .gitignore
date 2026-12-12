@@ -7,6 +7,8 @@ results/*
 !results/EXPERIMENTS.md
 !results/P2_BASE_WS_WAFFLE.md
 !results/p2_base_ws_waffle.csv
+!results/P2_CB_DROWSY.md
+!results/p2_cb_drowsy.csv
 submission/
 .local/
 third_party/

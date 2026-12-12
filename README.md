@@ -14,13 +14,13 @@
 | `problem1/` | gem5 실행 설정, gem5 → McPAT 변환기, McPAT → HotSpot 변환기. 자세한 내용은 [problem1/README.md](problem1/README.md) |
 | `problem2/` | GDP·WaFFLe 정책(`gdp_policy.py`, `waffle_policy.py`), 구간별 전력·온도 계산(`p2_mcpat.py`, `p2_energy.py`, `p2_thermal.py`) |
 | `problem2/gem5/` | Problem 2 gem5 설정(코어, 2·3단계 캐시 mesh, 실행 스크립트), 검증 스크립트, 비교 실행 스크립트 |
-| `problem2/gem5/patches/` | gem5 v25.1.0.1에 적용하는 패치 15개 |
+| `problem2/gem5/patches/` | gem5 v25.1.0.1에 적용하는 패치 16개 (마지막 `p2-shadow-tag-drowsy`는 이 브랜치의 제안) |
 | `patches/` | McPAT·HotSpot 패치 |
 | `scripts/` | 설치, 진단, Problem 1 실행·스윕·집계 |
 | `configs/` | 도구 버전 고정, 코어 구성, 전력·열 조건 |
 | `tests/` | 단위·통합 테스트 |
 | `docs/` | gem5에서 찾은 문제와 수정(`GEM5_KNOWN_ISSUES.md`), 코어 파라미터 근거(`HASWELL_BASE.md`) |
-| `results/` | 확정된 Problem 2 실험의 목적·설정·결과·해석 정리([EXPERIMENTS.md](results/EXPERIMENTS.md)), 여덟 앱의 base·ws·waffle 결과([P2_BASE_WS_WAFFLE.md](results/P2_BASE_WS_WAFFLE.md)) |
+| `results/` | 확정된 Problem 2 실험의 목적·설정·결과·해석 정리([EXPERIMENTS.md](results/EXPERIMENTS.md)), 여덟 앱의 base·ws·waffle 결과([P2_BASE_WS_WAFFLE.md](results/P2_BASE_WS_WAFFLE.md)), 제안 `cb-drowsy`를 더한 결과([P2_CB_DROWSY.md](results/P2_CB_DROWSY.md)) |
 
 ## 참고 논문
 
@@ -55,7 +55,7 @@ cd ~/projects/swe3021-toolchain/gem5
 for p in ruby-stale-coalesced-load ruby-three-level-flush ruby-mesi-functional-read ruby-bank-power \
          ruby-block-migrate ruby-power-stats p2-clock-domain ruby-delayhead-fifo ruby-bank-hold \
          ruby-way-gating p2-fg-dvfs p2-waffle-checks x86-hlt-pending-interrupt \
-         o3-interrupt-taken-twice p2-fg-dvfs-align; do
+         o3-interrupt-taken-twice p2-fg-dvfs-align p2-shadow-tag-drowsy; do
   git apply <repo>/problem2/gem5/patches/$p.patch
 done
 scons defconfig build/X86_P2 build_opts/X86
@@ -118,6 +118,7 @@ bash <repo>/problem2/gem5/run_compare.sh bodytrack:base bodytrack:ws bodytrack:f
 
 ```bash
 LP=1 bash <repo>/problem2/gem5/run_compare.sh bodytrack:base bodytrack:ws bodytrack:waffle
+LP=1 bash <repo>/problem2/gem5/run_compare.sh bodytrack:cb-drowsy    # 이 브랜치의 제안
 cd <repo> && PYTHONPATH=. python3 problem2/rc_thermal.py 0.14 <실행 폴더> <이벤트 에너지 모델 폴더> <정상 상태 출력 폴더> <온도 출력 폴더>
 ```
 
