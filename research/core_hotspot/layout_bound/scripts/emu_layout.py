@@ -20,8 +20,7 @@ import problem2.p2_thermal as T
 app, pol, lay = sys.argv[2], sys.argv[3], sys.argv[4]; rule = 'causal100'
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import layout as LAY
 SPEC = LAY.load_spec(str(Path(__file__).resolve().parent.parent / 'layouts' / f'{lay}.json'))
-assert not SPEC.get('split'), 'split layouts not supported here'
-T.floorplan = lambda areas: LAY.floorplan(areas, SPEC)[0]
+LST = LAY.install(T, SPEC)          # split pieces supported (layout.install)
 FIX = False      # one pass from startB/<app>.steady (the gem5 runs' start state)
 E = P / 'rconv_sweep/hf/pw/energy'; LIM, N = 74.5, 16
 S, I = P / f'rconv_sweep/stage/{app}_base', P / f'rconv_sweep/inputs/{app}_base'
@@ -38,9 +37,13 @@ for d in range(n):
     dyn.append(T.predict(model, T.read_stats(I / f'dump{d}/mcpat.xml')[1]))
     act.append([x['crossbar_activity'] for x in json.load(open(I / f'dump{d}/normalized.json'))['routers']])
 interval = json.load(open(I / 'dump0/normalized.json'))['seconds']
-W = P / 'layout_bound/emu' / f'{app}_{pol}_{lay}'; W.mkdir(parents=True, exist_ok=True)
+W = P / 'layout_bound/emu' / f"{app}_{pol}_{lay.replace('/', '_')}"; W.mkdir(parents=True, exist_ok=True)
 start = W / 'seed.steady'
-shutil.copyfile(D / (f'startB/{app}.steady' if FIX else f'work/{app}_base/stock_r0.14/base/start.steady'), start)
+_src = D / (f'startB/{app}.steady' if FIX else f'work/{app}_base/stock_r0.14/base/start.steady')
+if SPEC.get('split'):
+    LAY.seed_pieces(_src, start, LAY.floorplan(json.load(open(E / 'leakage' / 'leakage.json'))['area_mm2'], SPEC)[1])
+else:
+    shutil.copyfile(_src, start)
 hist = []
 for it in range(15):
     st = T.Stepper(W, E, start, interval); names = st.names; levels = [0] * N; low = []; smax = smean = 0.0; pk = []

@@ -132,3 +132,58 @@ def load_spec(x):
         return x
     p = Path(x)
     return json.loads(p.read_text()) if p.exists() else json.loads(x)
+
+
+def install(T, spec):
+    """Make problem2.p2_thermal (module T) use this layout, split blocks included, without changing its callers:
+    T.floorplan still returns the team block names (callers build power rows by them); chip.flp gets the layout's
+    pieces; ptrace rows are expanded to pieces (power shares), ttrace / steady files are collapsed back to blocks
+    (share-weighted mean). Used by emu_layout.py and p2_fs.py --layout (research/core_hotspot/layout_bound)."""
+    orig_fp, orig_wf = T.floorplan, T.write_flp
+    _wp, _rt, _rs = T.write_ptrace, T.read_ttrace, T.read_temperatures
+    st = {}
+
+    def fp(areas):
+        team = orig_fp(areas)
+        blocks, smap, _ = floorplan(areas, spec)
+        st.update(blocks=blocks, smap=smap, flp=[b['name'] for b in blocks])
+        return team
+
+    def pieces(n):
+        return st['smap'].get(n, [(n, 1.0)])
+
+    def expand(names, row):
+        out = {}
+        for n, v in zip(names, row):
+            for m, s in pieces(n):
+                out[m] = v * s
+        return [out[m] for m in st['flp']]
+
+    def collapse(names, t):
+        return {n: sum(t[m] * s for m, s in pieces(n)) for n in names}
+
+    T.floorplan = fp
+    T.write_flp = lambda path, blocks: write_flp(path, st['blocks'])
+    T.write_ptrace = lambda path, names, rows: _wp(path, st['flp'], [expand(names, r) for r in rows])
+    T.read_ttrace = lambda path, names: [collapse(names, t) for t in _rt(path, st['flp'])]
+    T.read_temperatures = lambda path, names: collapse(names, _rs(path, st['flp']))
+    return st
+
+
+def seed_pieces(src, dst, smap):
+    """HotSpot state file (start.steady) of the team floorplan -> the same values for the split pieces (every node
+    named <prefix><block> is copied to <prefix><piece>), so a split layout can start from a team state."""
+    out = []
+    for line in Path(src).read_text().splitlines():
+        f = line.split()
+        if len(f) != 2:
+            out.append(line); continue
+        hit = None
+        for b, ps in smap.items():
+            if f[0] == b or (f[0].endswith('_' + b) and f[0][:-len(b) - 1] in ('iface', 'hsp', 'hsink')):
+                hit = (f[0][:len(f[0]) - len(b)], ps); break
+        if hit:
+            out += [f'{hit[0]}{m}\t{f[1]}' for m, _ in hit[1]]
+        else:
+            out.append(line)
+    Path(dst).write_text('\n'.join(out) + '\n')

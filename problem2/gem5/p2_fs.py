@@ -106,7 +106,7 @@ parser.add_argument('--c6-entry', type=float, default=87, metavar='US', help='C6
 parser.add_argument('--c6-exit', type=float, default=133, metavar='US', help='C6 wake-up latency')
 parser.add_argument('--layout', type=Path,
                     help='--gdvfs: floorplan variant for the online thermal model (research/core_hotspot/layout_bound '
-                         'layout spec JSON, no split blocks); default: the team floorplan')
+                         'layout spec JSON; --thermal-start must then be a state of that layout); default: the team floorplan')
 parser.add_argument('--save', type=Path, help='checkpoint to write (forward, warm)')
 parser.add_argument('--chunk', type=int, default=10_000_000, help='forward: cycles per check')
 parser.add_argument('--max-cycles', type=int, default=3_000_000_000, help='forward: give up after')
@@ -580,9 +580,7 @@ else:
                 import problem2.p2_thermal as p2t
                 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'research/core_hotspot/layout_bound/scripts'))
                 import layout as layout_spec
-                spec = layout_spec.load_spec(str(args.layout))
-                assert not spec.get('split'), '--layout: split blocks are not supported online'
-                p2t.floorplan = lambda areas: layout_spec.floorplan(areas, spec)[0]
+                layout_spec.install(p2t, layout_spec.load_spec(str(args.layout)))   # split pieces supported
             thermal = output / 'thermal'
             energy = args.energy or args.toolchain / 'p2check/pw/energy'
             stepper, seen = None, set()
