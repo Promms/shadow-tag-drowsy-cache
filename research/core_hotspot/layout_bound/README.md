@@ -122,10 +122,10 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 | 앱 | IntAlu +1: cycles % | load +1: cycles % |
 | --- | --- | --- |
 | swaptions | +3.31 | +0.33 |
-| blackscholes | +2.99 | 진행 중 |
+| blackscholes | +2.99 | +1.30 |
 | freqmine | +5.11 | +1.35 |
 | bodytrack | +7.91 | +1.15 |
-| 평균 (3앱) | +5.44 | +0.94 |
+| 평균 (4앱) | +4.83 | +1.03 |
 
 - int ALU bypass가 한 cycle 늘면 2%를 넘는다(4앱 모두). load-to-use 한 cycle은 1.4% 안이다.
 - 잡음 바닥(같은 앱 두 run: 0.00 ~ 0.08%)보다 모두 크다.
