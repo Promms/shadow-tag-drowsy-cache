@@ -1,7 +1,7 @@
 """layout_bound searches on the screening model (lin.py), objective = mean over the 8 apps of the own steady peak
 (base policy, given accounting and r_convec).
 
-  python3 search_layout.py area  <out.json> [--bl corr] [--r 0.14] [--step 0.1] [--budget 2.0] [--donor l2,llc]
+  python3 search_layout.py area  <out.json> [--bl corr] [--r 0.14] [--step 0.1] [--budget 2.0] [--donor l2,llc] [--kinds exu,lsu,...]
       greedy area allocation: each step gives <step> mm^2 per tile to the block kind with the largest drop of the
       objective (tile grows unless --donor). Records the path (area per kind, objective).
   python3 search_layout.py rows  <out.json> [--bl corr] [--r 0.14] [--split exu,lsu] [--iters 400] [--seed 1] [--aspect 6]
@@ -49,7 +49,7 @@ def aspect_ok(spec, lim):
 if mode == 'area':
     step, budget = float(opt.get('step', 0.1)), float(opt.get('budget', 2.0))
     donor = opt['donor'].split(',') if 'donor' in opt else None
-    kinds = ['exu', 'lsu', 'mmu', 'ren', 'router', 'ifu']
+    kinds = opt.get('kinds', 'exu,lsu,mmu,ren,router,ifu').split(',')
     base_a = L.tile_areas(lin.TABLE['area_mm2'], {})
     add = {k: 0.0 for k in kinds}
     path = []

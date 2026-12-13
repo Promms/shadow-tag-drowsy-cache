@@ -2,7 +2,7 @@
 Objective: 8-app mean peak change against the split floorplan without added area (S). Each step gives <step> mm^2
 per tile (tile grows) to the piece or block with the largest drop. Pieces are scaled by changing their split weights
 (area) while keeping their power share.
-  python3 subsearch.py <out.json> [--bl corr] [--r 0.14] [--step 0.05] [--budget 1.0]
+  python3 subsearch.py <out.json> [--bl corr] [--r 0.14] [--step 0.05] [--budget 1.0] [--kinds fpu,rf,...]
 """
 import json, os, sys
 from pathlib import Path
@@ -45,7 +45,7 @@ with Pool(int(os.environ.get('NJ', 16))) as pool:
     ref = pool.map(one, [(p, sp, {}) for p, sp in jobs])
     obj = lambda add: sum(t - r for t, r in zip(pool.map(one, [(p, sp, add) for p, sp in jobs]), ref)) / len(jobs)
     add, path, spent = {}, [], 0.0
-    kinds = list(AREA) + list(BASE_A)
+    kinds = opt['kinds'].split(',') if 'kinds' in opt else list(AREA) + list(BASE_A)
     while spent < budget - 1e-9:
         best = None
         for k in kinds:

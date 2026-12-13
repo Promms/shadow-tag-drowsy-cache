@@ -10,7 +10,7 @@ from pathlib import Path
 P, O = Path(sys.argv[1]), Path(sys.argv[2])
 C6 = P.parent / 'c6_gating/work'
 APPS = 'blackscholes bodytrack canneal dedup fluidanimate freqmine streamcluster swaptions'.split()
-VARS = ['A10g', 'A20g', 'A10d', 'A20d', 'R1']
+VARS = ['A10g', 'A12n', 'A20g', 'A10d', 'A20d', 'R1']
 CELLS = [(pol, bl, r) for pol in ('base', 'waffle') for bl in ('corr', 'stock') for r in ('0.14', '0.10', '0.15')]
 scr = {}
 for f in ('c6_combo.jsonl',):

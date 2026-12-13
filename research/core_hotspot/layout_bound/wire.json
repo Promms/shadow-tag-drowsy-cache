@@ -11,10 +11,22 @@
   }
  },
  "blackscholes": {
-  "cycles_hf_base": 114682424
+  "cycles_hf_base": 114682424,
+  "alu1": {
+   "cycles": 118112105,
+   "d_pct": 2.9905899094005983
+  }
  },
  "freqmine": {
-  "cycles_hf_base": 57102709
+  "cycles_hf_base": 57102709,
+  "alu1": {
+   "cycles": 60022381,
+   "d_pct": 5.11301836835798
+  },
+  "ld1": {
+   "cycles": 57872218,
+   "d_pct": 1.3475875549091798
+  }
  },
  "bodytrack": {
   "cycles_hf_base": 72072015,

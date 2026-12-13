@@ -1,6 +1,6 @@
 # layout_bound: 전력은 그대로, 열이 빠지는 길을 바꾸는 후보 (floorplan, 배치)
 
-owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/WaFFLe, revision 49df514)의 기록별 전력, HotSpot 재실행, 그리고 gem5 8 run(5절, GDVFS 확인)을 썼다. 기준선은 `c6_gating/work`의 base run(팀 floorplan, stock/corr, r_convec 0.10/0.14/0.15)이고, 그 가운데 수렴한 92개(r 0.15 stock freqmine·swaptions 4개 제외)를 썼다.
+owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/WaFFLe, revision 49df514)의 기록별 전력, HotSpot 재실행, 그리고 gem5 16 run(5절 GDVFS 쌍 8, 5b절 배선 지연 8)을 썼다. 기준선은 `c6_gating/work`의 base run(팀 floorplan, stock/corr, r_convec 0.10/0.14/0.15)이고, 그 가운데 수렴한 92개(r 0.15 stock freqmine·swaptions 4개 제외)를 썼다.
 
 ## 결론 표
 
@@ -8,9 +8,10 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 
 | 후보 | 대표 변형 | corr r0.14 | corr r0.10 | stock r0.14 | WaFFLe 위 corr r0.14 | 비용 | 팀과 겹침 | 판정 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1a 열점 블록 면적 확대, tile이 커짐 | A10g: exu +0.5, lsu +0.3, mmu +0.1, router +0.1 mm²/tile (tile +7.3%) | **−1.15** (−0.75 ~ −1.64) | −1.00 | −1.35 | −1.10 | 다이 면적 +7.3%. 블록 안 배선 길이 exu ×1.10, lsu ×1.07(면적 √비); 성능은 측정 안 함 | 없음 | **조건부 유지** (면적 비용, 아래 근거) |
+| 1a 열점 블록 면적 확대, tile이 커짐 | A10g: exu +0.5, lsu +0.3, mmu +0.1, router +0.1 mm²/tile (tile +7.3%) | **−1.15** (−0.75 ~ −1.64) | −1.00 | −1.35 | −1.10 | 다이 +7.3%. 블록 안 배선 exu ×1.10, lsu ×1.07. gem5 상한: int ALU bypass가 1 cycle 늘면 +3.0 ~ +7.9% cycles, load가 1 cycle 늘면 +0.3 ~ +1.4% (5b절) | 없음 | **보류**: 열은 기준을 넘는다. 그러나 이득의 큰 몫이 exu에서 오고, exu 배선이 bypass cycle을 하나 늘리면 비용이 2%를 넘는다. 늘리지 않는다는 근거(회로 수준)가 있어야 유지 |
+| 1a′ exu를 빼고 lsu·mmu·router만 | A12n: lsu +0.9, mmu +0.2, router +0.1 mm²/tile (tile +8.7%) | −1.01 (−0.40 ~ −2.36) | −0.84 | −1.38 | −0.88 | 다이 +8.7%. load 경로 상한 +0.3 ~ +1.4%. mmu ×3, router ×1.7의 지연은 재지 않았다 | 없음 | **경계 유지**: base 평균은 기준을 겨우 넘고 r0.10에서 83%가 남는다. WaFFLe 위에서는 −0.88이다. exu 열점 앱 4개(blackscholes, bodytrack, dedup, fluidanimate)는 −0.4 ~ −0.7 K뿐이다(열점이 exu로 옮겨 감) |
 | 1a 같은 방식, 두 배 | A20g: +2.0 mm²/tile (tile +14.5%) | −1.90 | −1.66 | −4.03 | −1.80 | 다이 +14.5% | 없음 | 1a와 같은 판정, 면적 비용 두 배 |
-| 1c 같은 방식, exu 하위 유닛 해상도 (screening만) | +0.2 mm²/tile을 int ALU 0.10, complex ALU 0.05, IQ 0.05에 (tile +1.5%) | −1.06 (S 대비; 순서·bus 배분에 따라 −1.03 ~ −1.54) | −1.03 ~ −1.49 | −1.04 ~ −1.92 | – | 다이 +1.5%. 하지만 int ALU 묶음 면적 ×1.65(bypass 배선 ×1.28) | 없음 | **조건부 유지, 단 기준이 다르다**: S는 팀 block 모델보다 +1.7 ~ +3.0 K 뜨겁다. 팀 block 모델 대비로는 +0.5 mm²에서 −0.2 ~ +0.6 K다(`table_subsearch.md`) |
+| 1c 같은 방식, exu 하위 유닛 해상도 (screening만) | +0.2 mm²/tile을 int ALU 0.10, complex ALU 0.05, IQ 0.05에 (tile +1.5%) | −1.06 (S 대비; 순서·bus 배분에 따라 −1.03 ~ −1.54) | −1.03 ~ −1.49 | −1.04 ~ −1.92 | – | 다이 +1.5%. int ALU 묶음 면적 ×1.65(bypass 배선 ×1.28): bypass +1 cycle이면 +3.0 ~ +7.9% | 없음 | **접기**: 키우는 곳이 바로 bypass loop다. 그리고 기준(S)이 팀 block 모델보다 +1.7 ~ +3.0 K 뜨겁다. bypass를 건드리지 않는 조각(FPU, RF, ROB)과 블록에만 주면 +0.5 mm²에서 S 대비 −1.05 K다(대부분 ROB와 mmu, `sub_grow_noalu_corr.json`) |
 | 1b 면적을 L2·LLC에서 가져옴 (다이 고정) | A10d / A20d | −0.87 / −1.33 | −0.79 / −1.25 | −1.11 / −3.40 | −0.84 / −1.30 | L2·LLC 용량 −22% / −45% | 없음 | 접기 (A10d는 1 K 미달, A20d는 용량 절반이라 성능 비용 2% 이하로 보기 어렵다) |
 | 1 대조: 같은 면적을 모든 블록에 고르게 | uniform_eq (+7.3 / +14.6%) | −0.56 / −1.06 | −0.48 / −0.91 | −0.90 / −1.69 | – | 다이 면적 | – | 1a의 "겨냥" 몫은 −0.59 / −0.85 K |
 | 1 대조: 늘린 면적을 블록 옆 빈 공간(0 W)으로 | A10w / A20w | −0.53 / −0.73 | −0.41 / −0.56 | −2.92 / −3.21 | – | 다이 면적 | – | 블록 자체 밀도를 낮춰야 한다(빈 공간만 붙이면 고른 확대와 같다) |
@@ -23,11 +24,11 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 - 후보 1·2·3은 screening(`table_screen_*.md`)과 전체 loop(`table_full.md`)가 corr에서 0.01 K 안, stock에서 0.2 K 안으로 맞는다.
 - 33 ms 창 지표도 정상 상태 값과 거의 같다(A10g corr r0.14: own −1.15, 창 −1.16 K). 블록 밀도를 바꾸는 효과는 방열판(약 14 s)을 거치지 않고 die·spreader(ms 단위)에서 나기 때문이다. C6(창 −0.03 K)과 다른 점이다.
 
-### 유지 후보 1a의 근거와 한계
+### 후보 1a의 근거와 한계
 - **열점 이동이 없다.** 8앱 모두 줄고, 가장 작은 앱은 dedup −0.75 K다(corr r0.14). 열점은 같은 블록에 남거나(5앱) 다음 블록(exu, lsu)으로 옮겨 간다(dedup mmu→exu, streamcluster router→lsu, swaptions mmu→lsu). 탐색이 면적을 exu와 lsu에 많이 준 이유다(`table_full_apps.md`, `table_search.md`).
 - **r_convec 의존이 작다.** r0.10에서 −1.00 K로 87%가 남는다. 블록 위쪽 수직 저항을 줄이는 효과라 heatsink 저항에 덜 민감하다. vf90(r0.10에서 73%)이나 C6 T_th 100(74%)보다 덜 줄어든다.
 - **WaFFLe와 더해진다.** WaFFLe 위에서 −1.10 K로, base 위(−1.15)와 거의 같다. WaFFLe는 LLC 누설, 1a는 core 블록 밀도를 다루므로 겹치지 않는다.
-- **비용은 성능이 아니라 면적이다.** +7.3% 면적의 절반 남짓(−0.56 K)은 다이가 커져서 생기는 몫이다. 겨냥해서 생기는 몫은 −0.59 K다. 빈 공간을 블록 옆에 붙이기만 하면 −0.53 K로 고른 확대와 같다. 그래서 이득을 얻으려면 블록 자체의 밀도를 낮춰야 한다(셀 사용률을 낮추거나 블록을 늘려 놓기). 그러면 블록 안 배선이 exu ×1.10, lsu ×1.07 길어진다. 이 배선이 bypass·LSQ 검색 같은 임계 loop에 있으면 주파수나 cycle 비용이 생긴다. HotSpot·gem5는 배선 지연을 모델하지 않으므로 이 비용은 여기서 재지 않았다. 문헌은 방향만 확인했다. thermal-aware floorplanning이 임계 단계 사이 배선을 늘려 성능을 깎을 수 있다는 것이다(Sankaranarayanan et al., JILP 2005; Chakravorty, Ranjan, Balasubramonian, Utah TR). 숫자는 확인하지 못했다.
+- **비용: 면적, 그리고 exu 배선(5b절에서 gem5로 상한을 쟀다).** +7.3% 면적의 절반 남짓(−0.56 K)은 다이가 커져서 생기는 몫이다. 겨냥해서 생기는 몫은 −0.59 K다. 빈 공간을 블록 옆에 붙이기만 하면 −0.53 K로 고른 확대와 같다. 그래서 이득을 얻으려면 블록 자체의 밀도를 낮춰야 한다(셀 사용률을 낮추거나 블록을 늘려 놓기). 그러면 블록 안 배선이 exu ×1.10, lsu ×1.07 길어진다. 이 배선이 bypass·LSQ 검색 같은 임계 loop에 있으면 주파수나 cycle 비용이 생긴다. 배선이 cycle을 하나 늘리는 경우를 gem5로 쟀다(5b절). int ALU +1 cycle은 +3.0 ~ +7.9%, load +1 cycle은 +0.3 ~ +1.4%다. 그래서 exu를 늘리는 변형(A10g, 1c)은 bypass가 cycle 안에 남는다는 회로 근거가 있어야 하고, lsu 쪽만 늘리는 변형(A12n)은 최악에도 1.4% 안이다. 문헌은 방향만 확인했다. thermal-aware floorplanning이 임계 단계 사이 배선을 늘려 성능을 깎을 수 있다는 것이다(Sankaranarayanan et al., JILP 2005; Chakravorty, Ranjan, Balasubramonian, Utah TR). 숫자는 확인하지 못했다.
 - **McPAT 면적 타당성:** 1a는 McPAT 면적을 그대로 두고 블록만 늘린다(같은 회로, 같은 누설). 1b가 쓰는 L2·LLC 축소는 SRAM 면적 ∝ 용량 가정에서 용량을 직접 줄인다. A10d는 L2 1.43 → 1.11 mm², LLC bank 3.06 → 2.38 mm²(약 16 way 중 3.6 way)다. 팀 WaFFLe run의 평균 꺼진 way는 bodytrack·streamcluster 6–7, blackscholes 5.3, swaptions 3.2, canneal·dedup·fluidanimate·freqmine 0이다(`table_perm_ways.md`, `ways_now`). 용량이 필요한 앱이 있으므로 1b는 접었다.
 - **block 모델 한계 → 하위 블록으로 확인 (`table_subblock.md`, `scripts/subblock.py`):** HotSpot block 모델은 블록 안 전력을 고르게 둔다. 그래서 exu를 McPAT 하위 유닛 6조각으로 나눠 다시 쟀다. 면적은 McPAT 값이고, 전력은 그 회계의 하위 유닛 전력이다. 조각 순서는 모르므로 두 가지로 했다.
   - 나누기만 해도 corr peak이 평균 +1.68 ~ +1.82 K 오른다. int ALU, IQ, complex ALU 조각이 1.2–1.8 W/mm²로 열점이 된다(exu 평균 0.77, FPU 0.4–0.8, RF 0.2–0.8). block 모델이 exu 열점을 낮게 보는 것이다.
@@ -111,20 +112,37 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 - **잡음:** 같은 앱의 run 두 개 사이 cycle 차이는 c6_gating 4절에서 swaptions 0.00%, blackscholes −0.01%, bodytrack +0.08%, freqmine +0.05%였다(base vs WaFFLe). 이 측정은 그 바닥보다 17배 이상 크다.
 - 범위: GDVFS가 걸리는 4앱만 했다. streamcluster(에뮬레이션 −1.0 %p)는 돌리지 않았다. canneal, dedup, fluidanimate는 GDVFS가 걸리지 않는다.
 
-## 6. 남은 방향 (후보 1a 다음)
-1. **1a의 배선 비용 측정:** 블록을 늘려 생기는 지연을 gem5 파라미터로 근사한다(예: load-to-use +1 cycle, bypass +1 cycle). 그 성능 비용이 ≤ 2%인지 본다. 이 값이 1a 판정의 남은 조건이다.
-2. **1a + GDVFS를 나머지 앱과 다른 한계 온도로 넓히기:** 5절에서 4앱 모두 −1.4 ~ −1.7% cycle이었다. streamcluster를 추가하고, 74.5 °C 말고 다른 한계에서도 같은 비율인지 확인한다. 팀 GDVFS 대비 "같은 온도에서 더 빠름"이라는 비교의 근거가 된다.
-3. **하위 블록 해상도의 기준선부터 정하기 (1c):** `table_subsearch.md`의 탐색 결과는 다음과 같다. int ALU·complex ALU·IQ 조각에 +0.2 mm²/tile만 주어도 S 대비 −1.0 ~ −1.5 K다. +0.5 mm²면 −1.8 ~ −2.4 K다(corr, 두 순서, 두 bus 배분, r0.10/0.14 모두).
-   - 다만 이 기준(S)은 팀 block floorplan보다 1.7–3.0 K 뜨겁다. 그래서 이 숫자는 "block 모델이 보지 못하던 열점을 지운다"는 뜻이다.
-   - 팀 보고서 기준(block 모델)과 비교하려면 먼저 하위 블록 floorplan을 기준선으로 쓸지 정해야 한다. 근거는 McPAT 하위 면적, bus 위치, 조각 순서다.
-   - int ALU 묶음을 키우는 것은 bypass loop를 직접 늘린다. 그래서 1a보다 cycle 비용 위험이 크다. 1번의 gem5 지연 민감도가 여기에도 필요하다.
+## 5b. 배선 지연 민감도 (gem5, `table_wire.md`, `wire.json`)
+
+조건:
+- GDVFS 없이 HF base run과 같은 바이너리·checkpoint·마커·옵션으로 돌렸다. `--op-lat-add`(p2_fs.py, 옵션을 안 주면 동작 같음)만 다르다.
+- IntAlu +1은 int ALU 묶음을 늘려 bypass가 한 cycle 길어지는 경우다. load +1은 lsu를 늘려 load-to-use가 한 cycle 길어지는 경우다. 둘 다 상한 쪽이다. 배선이 1.07–1.10배 길어진다고 반드시 cycle이 느는 것은 아니다.
+- 기준은 HF base cycles다.
+
+| 앱 | IntAlu +1: cycles % | load +1: cycles % |
+| --- | --- | --- |
+| swaptions | +3.31 | +0.33 |
+| blackscholes | +2.99 | 진행 중 |
+| freqmine | +5.11 | +1.35 |
+| bodytrack | +7.91 | +1.15 |
+| 평균 (3앱) | +5.44 | +0.94 |
+
+- int ALU bypass가 한 cycle 늘면 2%를 넘는다(4앱 모두). load-to-use 한 cycle은 1.4% 안이다.
+- 잡음 바닥(같은 앱 두 run: 0.00 ~ 0.08%)보다 모두 크다.
+- 그래서 1a를 쓰려면 exu는 bypass loop 밖의 부분만 늘리거나, bypass가 cycle 안에 남는다는 회로 근거가 필요하다. exu를 빼면(A12n) 열 이득이 기준에 겨우 닿는다(−1.01 K, WaFFLe −0.88 K).
+- A10g + GDVFS의 −1.57%(5절)는 bypass가 그대로일 때의 값이다. bypass가 한 cycle 늘면 +3 ~ +8%가 더해져 순손실이다.
+
+## 6. 남은 방향 (가장 가능성 있는 것부터)
+1. **exu 안에서 bypass loop 밖만 키우기:** ROB, RF, FPU, IQ 일부, scheduler 표 같은 부분이다. 하위 블록 탐색에서 int ALU·MUL·IQ를 빼고 FPU·RF·ROB와 lsu·mmu·ren·router에만 주면, +0.5 mm²/tile에서 S 대비 −1.05 K다(대부분 ROB +0.35, mmu +0.15, `sub_grow_noalu_corr.json`). 이것을 block 모델 결과와 같은 기준으로 놓으려면 하위 블록 floorplan을 기준선으로 쓸지 먼저 정해야 한다. 근거는 McPAT 하위 면적, bus 위치, 조각 순서다. ROB 지연의 cycle 민감도는 IntAlu·load와 같은 방법(`--op-lat-add` 대신 commit/dispatch 지연)으로 잴 수 있다.
+2. **A12n(lsu·mmu·router만)의 마무리:** mmu ×3과 router ×1.7의 지연(TLB 접근, router pipeline +1)을 같은 gem5 방법으로 잰다. 2% 안이면 A12n은 비용 기준을 확실히 통과한다. 열은 base에서 기준선(−1.01 K)에 있다.
+3. **1a + GDVFS를 "같은 온도에서 더 빠름"으로 정리:** bypass를 건드리지 않는 변형(A12n 또는 1번)으로 5절의 gem5 쌍을 다시 돌린다. A10g의 −1.57%(18–36% 회수)가 그 변형에서도 남는지 본다.
 
 ## 파일
-- 표: `table_full.md`(전체 loop 요약), `table_full_apps.md`(앱별, 열점 이동), `table_screen_area.md`, `table_screen_layout.md`, `table_search.md`, `table_perm_ways.md`, `table_emu_gdvfs.md`, `table_neigh_*.md`, `table_subblock.md`, `table_subsearch.md`
+- 표: `table_full.md`(전체 loop 요약), `table_full_apps.md`(앱별, 열점 이동), `table_screen_area.md`, `table_screen_layout.md`, `table_search.md`, `table_perm_ways.md`, `table_emu_gdvfs.md`, `table_gem5.md`, `table_wire.md`, `table_neigh_*.md`, `table_subblock.md`, `table_subsearch.md`
 - 요약 json: `subblock.json`(하위 블록 확인), `sub_grow_corr.json`·`subrobust.json`(하위 블록 탐색·민감도), `summary.json`(전체 loop run별·평균), `screen_summary.json`(screening 평균·앱별, 탐색 경로, 배치, bank)
 - `layouts/*.json`(spec), `flp/*.flp`, `variants/*.json`(screening 변형 목록), `jobs_full_*.txt`
-- `scripts/`: `layout.py`, `lin.py`, `screen.py`, `summ_screen.py`, `search_layout.py`, `perm_bound.py`, `neigh_table.py`, `bound_layout.py`, `runs.sh`, `launch.sh`, `make_tables.py`, `make_screen_tables.py`, `emu_layout.py`, `subblock.py`, `subsearch.py`, `subrobust.py`, `run_L.sh`, `queue_L.sh`
-- 팀 코드 변경(이 브랜치만, 옵션을 안 주면 동작 같음): `problem2/gem5/p2_fs.py --layout`
+- `scripts/`: `layout.py`, `lin.py`, `screen.py`, `summ_screen.py`, `search_layout.py`, `perm_bound.py`, `neigh_table.py`, `bound_layout.py`, `runs.sh`, `launch.sh`, `make_tables.py`, `make_screen_tables.py`, `emu_layout.py`, `subblock.py`, `subsearch.py`, `subrobust.py`, `run_L.sh`, `queue_L.sh`, `post_L.py`, `run_W.sh`, `queue_W.sh`, `post_W.py`
+- 팀 코드 변경(이 브랜치만, 옵션을 안 주면 동작 같음): `problem2/gem5/p2_fs.py --layout`, `--op-lat-add`(`p2_core.configure_core(op_lat_add=)`)
 
 PC1 원본(커밋 안 함, `~/projects/swe3021-toolchain/p2check/layout_bound/`):
 
@@ -135,6 +153,7 @@ PC1 원본(커밋 안 함, `~/projects/swe3021-toolchain/p2check/layout_bound/`)
 | `search/` | 탐색 기록 |
 | `R/R_<r>.json` | R 행렬 |
 | `emu/`, `emu.log` | GDVFS 에뮬레이션 |
-| `runs_L/` | gem5 run |
+| `runs_L/`, `runs_W/` | gem5 run (GDVFS 쌍, 배선 지연) |
+| `repoW/` | 배선 지연 run이 쓰는 사본(67b19bd) |
 | `repo/` | gem5 run이 쓰는 이 브랜치 사본(82d2e40 + layouts) |
 | `runs.log` | 전체 loop 기록 |

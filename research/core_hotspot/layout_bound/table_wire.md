@@ -6,7 +6,7 @@ alu1 = IntAlu latency +1 cycle (bypass of a spread int ALU cluster), ld1 = load 
 | 앱 | IntAlu +1: cycles % | load +1: cycles % |
 | --- | --- | --- |
 | swaptions | +3.31 | +0.33 |
-| blackscholes | 진행 중 | 진행 중 |
-| freqmine | 진행 중 | 진행 중 |
+| blackscholes | +2.99 | 진행 중 |
+| freqmine | +5.11 | +1.35 |
 | bodytrack | +7.91 | +1.15 |
-| 평균 (2앱) | +5.61 | +0.74 |
+| 평균 (3앱) | +5.44 | +0.94 |
