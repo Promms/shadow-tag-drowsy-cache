@@ -1,0 +1,8 @@
+dedup all --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1 --o3-delay iewToCommitDelay=1,issueToExecuteDelay=1 --router-latency 2
+swaptions all --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1 --o3-delay iewToCommitDelay=1,issueToExecuteDelay=1 --router-latency 2
+streamcluster all --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1 --o3-delay iewToCommitDelay=1,issueToExecuteDelay=1 --router-latency 2
+canneal all --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1 --o3-delay iewToCommitDelay=1,issueToExecuteDelay=1 --router-latency 2
+blackscholes all --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1 --o3-delay iewToCommitDelay=1,issueToExecuteDelay=1 --router-latency 2
+bodytrack all --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1 --o3-delay iewToCommitDelay=1,issueToExecuteDelay=1 --router-latency 2
+freqmine all --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1 --o3-delay iewToCommitDelay=1,issueToExecuteDelay=1 --router-latency 2
+bodytrack alus2 --alu-slow 2
