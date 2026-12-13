@@ -1,0 +1,37 @@
+{
+ "blackscholes_all": {
+  "app": "blackscholes",
+  "tag": "all",
+  "kind": "window 544 records",
+  "records": 544,
+  "d_pct": 25.601480468545113
+ },
+ "canneal_all": {
+  "app": "canneal",
+  "tag": "all",
+  "kind": "window 915 records",
+  "records": 915,
+  "d_pct": -30.75108406833801
+ },
+ "dedup_all": {
+  "app": "dedup",
+  "tag": "all",
+  "kind": "window 807 records",
+  "records": 807,
+  "d_pct": 16.057171947479176
+ },
+ "streamcluster_all": {
+  "app": "streamcluster",
+  "tag": "all",
+  "kind": "window 427 records",
+  "records": 427,
+  "d_pct": 27.574565716118716
+ },
+ "swaptions_all": {
+  "app": "swaptions",
+  "tag": "all",
+  "kind": "window 440 records",
+  "records": 440,
+  "d_pct": 13.520379656589787
+ }
+}

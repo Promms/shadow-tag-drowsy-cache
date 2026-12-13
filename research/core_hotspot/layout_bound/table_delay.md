@@ -1,0 +1,16 @@
+# 지연 민감도 (gem5, GDVFS 없음, HF base 대비)
+
+Finished runs (rc=0): ROI cycles (ticks / 333, same markers = same work) vs the HF base run.
+Unfinished runs (stopped early, e.g. canneal): fixed-cycle window = the first N complete 100k-cycle records of both runs;
+slowdown = base instructions / run instructions - 1 over that window (commitStats0.numInsts, 16 cores). This mixes in
+thread-phase noise (c6_gating 4) and is marked as a window value.
+all = load/store FU latency +1 (lsu, mmu TLB, L2 strip on the load path), iewToCommitDelay +1 (ROB), issueToExecuteDelay
++1 (RF read), Garnet router latency 2 (router). alus2 = 2 of 4 int ALUs +1 cycle (two-cluster bypass estimate, CL).
+
+| run | 종류 | 시간 증가 % |
+| --- | --- | --- |
+| blackscholes_all | window 544 records | +25.60 |
+| canneal_all | window 915 records | -30.75 |
+| dedup_all | window 807 records | +16.06 |
+| streamcluster_all | window 427 records | +27.57 |
+| swaptions_all | window 440 records | +13.52 |
