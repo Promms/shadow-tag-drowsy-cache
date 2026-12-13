@@ -1,0 +1,30 @@
+{
+ "swaptions": {
+  "cycles_hf_base": 81938731,
+  "alu1": {
+   "cycles": 84649926,
+   "d_pct": 3.308807650438239
+  },
+  "ld1": {
+   "cycles": 82205752,
+   "d_pct": 0.3258788569717952
+  }
+ },
+ "blackscholes": {
+  "cycles_hf_base": 114682424
+ },
+ "freqmine": {
+  "cycles_hf_base": 57102709
+ },
+ "bodytrack": {
+  "cycles_hf_base": 72072015,
+  "alu1": {
+   "cycles": 77774937,
+   "d_pct": 7.912810540956849
+  },
+  "ld1": {
+   "cycles": 72897844,
+   "d_pct": 1.1458386448609748
+  }
+ }
+}
