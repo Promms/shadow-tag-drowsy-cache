@@ -15,11 +15,13 @@ WIDTHS = ('fetchWidth', 'decodeWidth', 'renameWidth', 'dispatchWidth',
           'issueWidth', 'wbWidth', 'commitWidth')
 
 
-def configure_core(core, rename_width=8, issue_width=8, op_lat_add=None):
+def configure_core(core, rename_width=8, issue_width=8, op_lat_add=None, delay_add=None, alu_slow=0):
     """Apply the P2 values to one BaseO3CPU. rename_width / issue_width set
     renameWidth / issueWidth only (default 8 = the P2 core; the other widths
     stay 8). op_lat_add {opClass: cycles} adds to that op class's latency
-    (research/core_hotspot/layout_bound wire-delay sensitivity; default none)."""
+    (research/core_hotspot/layout_bound wire-delay sensitivity; default none).
+    delay_add {BaseO3CPU delay parameter: cycles} adds to those pipeline delays; alu_slow K splits the
+    integer ALU unit into 4-K at the normal latency and K at +1 (layout_bound; defaults change nothing)."""
     op_lat_add = op_lat_add or {}
     for name, value in SPEC['o3'].items():
         setattr(core, name, value)
@@ -29,11 +31,18 @@ def configure_core(core, rename_width=8, issue_width=8, op_lat_add=None):
     core.renameWidth = rename_width
     core.issueWidth = issue_width
     core.instQueues[0].numEntries = SPEC['iq_entries']
-    core.instQueues[0].fuPool = FUPool(FUList=[
-        FUDesc(count=unit['count'],
-               opList=[OpDesc(opClass=op, opLat=lat + op_lat_add.get(op, 0), pipelined=pipelined)
-                       for op, lat, pipelined in unit['ops']])
-        for unit in SPEC['fu_pool']])
+    units = []
+    for unit in SPEC['fu_pool']:
+        counts = [(unit['count'], 0)]
+        if alu_slow and [op for op, _, _ in unit['ops']] == ['IntAlu']:
+            counts = [(unit['count'] - alu_slow, 0), (alu_slow, 1)]
+        for count, extra in counts:
+            units.append(FUDesc(count=count,
+                                opList=[OpDesc(opClass=op, opLat=lat + op_lat_add.get(op, 0) + extra, pipelined=pipelined)
+                                        for op, lat, pipelined in unit['ops']]))
+    core.instQueues[0].fuPool = FUPool(FUList=units)
+    for name, cycles in (delay_add or {}).items():
+        setattr(core, name, int(getattr(core, name)) + cycles)
     predictor = core.branchPred.conditionalBranchPred
     assert type(predictor).__name__ == SPEC['conditional_branch_predictor']['type']
     for name, value in SPEC['conditional_branch_predictor']['params'].items():

@@ -129,6 +129,14 @@ parser.add_argument('--issue-width', type=int, default=8,
 parser.add_argument('--op-lat-add', default='', metavar='CLASS=N,...',
                     help='restore: add N cycles to the latency of these FU op classes on every O3 core '
                          '(research/core_hotspot/layout_bound wire-delay sensitivity; default none)')
+parser.add_argument('--o3-delay', default='', metavar='PARAM=N,...',
+                    help='restore: add N cycles to these BaseO3CPU delay parameters (e.g. issueToExecuteDelay, '
+                         'iewToCommitDelay) on every core (research/core_hotspot/layout_bound; default none)')
+parser.add_argument('--alu-slow', type=int, default=0, metavar='K',
+                    help='restore: K of the 4 integer ALUs take +1 cycle (two-cluster bypass estimate, '
+                         'research/core_hotspot/layout_bound; default 0)')
+parser.add_argument('--router-latency', type=int, default=1,
+                    help='three-level mesh: Garnet router latency in cycles (team baseline 1)')
 parser.add_argument('--toolchain', type=Path, default=Path.home() / 'projects/swe3021-toolchain')
 args = parser.parse_args()
 
@@ -146,7 +154,8 @@ else:
     hierarchy = MESIThreeLevelMesh(l1i_size='64KiB', l1i_assoc=4, l1d_size='64KiB',
                                    l1d_assoc=4, l2_size='256KiB', l2_assoc=8,
                                    l3_size='1MiB', l3_assoc=16,
-                                   deadlock_threshold=watchdog, lru=args.lru)
+                                   deadlock_threshold=watchdog, lru=args.lru,
+                                   router_latency=args.router_latency)
 
 if args.mode in ('checkpoint', 'forward', 'lpprofile', 'lpsave'):
     processor = SimpleProcessor(cpu_type=CPUTypes.ATOMIC, isa=ISA.X86, num_cores=CORES)
@@ -154,7 +163,9 @@ else:
     processor = SimpleProcessor(cpu_type=CPUTypes.O3, isa=ISA.X86, num_cores=CORES)
     for core in processor.get_cores():
         configure_core(core.get_simobject(), rename_width=args.rename_width, issue_width=args.issue_width,
-                       op_lat_add={k: int(v) for k, v in (x.split('=') for x in args.op_lat_add.split(',') if x)})
+                       op_lat_add={k: int(v) for k, v in (x.split('=') for x in args.op_lat_add.split(',') if x)},
+                       delay_add={k: int(v) for k, v in (x.split('=') for x in args.o3_delay.split(',') if x)},
+                       alu_slow=args.alu_slow)
 
 board = X86Board(
     clk_freq='3GHz', processor=processor,
