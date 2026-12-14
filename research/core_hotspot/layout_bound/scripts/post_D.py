@@ -43,6 +43,7 @@ for log in sorted((P / 'runs_D').glob('*.log')):
         n = int(subprocess.run(f"zcat -f '{run}/power.txt.gz' 2>/dev/null | grep -c Begin", shell=True, capture_output=True, text=True).stdout) - 1
         if n < 10: continue
         a, b = insts(run / 'power.txt.gz', n), insts(HF / f'{app}_base/power.txt.gz', n)
+        n = min(len(a), len(b)); a, b = a[:n], b[:n]          # the base run may have fewer records than the run
         x.update(kind=f'window {n} records', records=n, d_pct=100 * (sum(b) / sum(a) - 1))
     else:
         continue
