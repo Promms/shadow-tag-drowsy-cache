@@ -1,0 +1,2 @@
+{"S0N_10": {"struct": "S0", "add": {"router": 0.1, "fpu": 0.65, "rf": 0.25}},
+ "L2N_10": {"struct": "L2S", "add": {"router": 0.3, "fpu": 0.45, "rf": 0.25}}}
