@@ -9,9 +9,9 @@
  "blackscholes_lrt": {
   "app": "blackscholes",
   "tag": "lrt",
-  "kind": "window 748 records",
-  "records": 748,
-  "d_pct": 3.349384524022847
+  "kind": "window 762 records",
+  "records": 762,
+  "d_pct": 3.350181187278234
  },
  "bodytrack_lrt": {
   "app": "bodytrack",
@@ -31,9 +31,9 @@
  "canneal_lrt": {
   "app": "canneal",
   "tag": "lrt",
-  "kind": "window 1440 records",
-  "records": 1440,
-  "d_pct": -19.32316604933281
+  "kind": "window 1466 records",
+  "records": 1466,
+  "d_pct": -18.96455799425869
  },
  "dedup_all": {
   "app": "dedup",
