@@ -1,0 +1,60 @@
+"""gem5 GDVFS pairs, team floorplan vs L2S_10 (sub-unit) -> table_gem5_safe.md, gem5_safe.json.
+  python3 post_L2.py <PC1 layout_bound dir> <repo layout_bound dir>
+cycles = ROI ticks / 333 (same work). Low % = core x record share at the low point (gdvfs.json levels).
+gain = 1 - L2S cycles / team cycles (GDVFS run faster on L2S_10). delay = the 'lrt' slowdown of the same app without
+GDVFS (delay.json; window value where the run was stopped). net = gain - delay (first order: the design's extra
+latencies applied to the L2S run). Prediction = emu_layout.py low % (last iteration).
+Note: the online GDVFS reads each core's temperature as its hottest part, with a split part's temperature = the
+power-share-weighted mean of its pieces (layout.install); the team floorplan reads block temperatures.
+"""
+import json, sys
+from pathlib import Path
+P, O = Path(sys.argv[1]), Path(sys.argv[2])
+HF = P.parent / 'rconv_sweep/stage'
+APPS = ['swaptions', 'blackscholes', 'freqmine', 'bodytrack', 'streamcluster']
+delay = json.load(open(O / 'delay.json')) if (O / 'delay.json').exists() else {}
+
+
+def cyc(f):
+    e = {x['event']: x['sim_tick'] for x in json.load(open(f))}
+    return (e['marker_end'] - e['warmup_end']) // 333
+
+
+def run(a, l):
+    log = P / f'runs_L/{a}_{l}.log'
+    if not (log.exists() and 'rc=0' in log.read_text(errors='ignore')): return None
+    g = json.load(open(P / f'runs_L/{a}_{l}/gdvfs.json')); n = len(g['levels']); pk = [max(r) for r in g['core_temp_c']]
+    e = P / 'emu' / (f'{a}_gdvfs_team' if l == 'team' else f'{a}_gdvfs_gen_{l}_{a}_stock') / 'emu.json'
+    return {'cycles': cyc(P / f'runs_L/{a}_{l}/phases.json'), 'low_pct': 100 * sum(map(sum, g['levels'])) / n / 16,
+            'mean_peak_c': sum(pk) / n, 'max_peak_c': max(pk), 'emu_low_pct': json.load(open(e))['history'][-1]['low_pct']}
+
+
+R = {}
+for a in APPS:
+    x = {'cycles_hf_base': cyc(HF / f'{a}_base/phases.json'), 'team': run(a, 'team'), 'L2S_10': run(a, 'L2S_10')}
+    d = delay.get(f'{a}_lrt'); x['delay_pct'] = d['d_pct'] if d else None; x['delay_kind'] = d['kind'] if d else None
+    if x['team'] and x['L2S_10']:
+        t, v = x['team']['cycles'], x['L2S_10']['cycles']
+        x['gain_pct'] = 100 * (1 - v / t)
+        loss = t - x['cycles_hf_base']
+        x['recovery_pct'] = 100 * (t - v) / loss if loss > 0.005 * x['cycles_hf_base'] else None
+        x['net_pct'] = x['gain_pct'] - x['delay_pct'] if x['delay_pct'] is not None else None
+    R[a] = x
+json.dump(R, open(O / 'gem5_safe.json', 'w'), indent=1)
+L = ['# gem5 GDVFS 쌍: team floorplan vs L2S_10', '', __doc__.split('\n', 2)[2].strip(), '',
+     '| 앱 | cycles vs HF base %: team / L2S_10 | 이득 % | 회수 % | 지연 비용 % (lrt) | 순이득 % | 낮은 동작점 %: team / L2S_10 (예측) | peak 시간 평균 °C: team / L2S_10 |',
+     '| --- | --- | --- | --- | --- | --- | --- | --- |']
+f = lambda v, s='+.2f': '–' if v is None else format(v, s)
+ok = []
+for a, x in R.items():
+    t, v = x['team'], x['L2S_10']
+    if not (t and v):
+        L.append(f'| {a} | 진행 중 | | | {f(x["delay_pct"])} | | | |'); continue
+    ok.append(x)
+    L.append(f"| {a} | {100 * (t['cycles'] / x['cycles_hf_base'] - 1):+.2f} / {100 * (v['cycles'] / x['cycles_hf_base'] - 1):+.2f} | {x['gain_pct']:+.2f} | "
+             f"{f(x['recovery_pct'], '+.0f')} | {f(x['delay_pct'])}{'' if not x['delay_kind'] or x['delay_kind'] == 'full' else ' (창)'} | {f(x['net_pct'])} | "
+             f"{t['low_pct']:.1f} / {v['low_pct']:.1f} ({t['emu_low_pct']:.1f} / {v['emu_low_pct']:.1f}) | {t['mean_peak_c']:.2f} / {v['mean_peak_c']:.2f} |")
+if ok:
+    m = lambda k: sum(x[k] for x in ok if x[k] is not None) / max(1, sum(x[k] is not None for x in ok))
+    L.append(f"| 평균 ({len(ok)}앱) | | {m('gain_pct'):+.2f} | | {m('delay_pct'):+.2f} | {m('net_pct'):+.2f} | | |")
+(O / 'table_gem5_safe.md').write_text('\n'.join(L) + '\n', encoding='utf8'); print('\n'.join(L))

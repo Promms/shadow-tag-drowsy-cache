@@ -137,6 +137,86 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 2. **A12n(lsu·mmu·router만)의 마무리:** mmu ×3과 router ×1.7의 지연(TLB 접근, router pipeline +1)을 같은 gem5 방법으로 잰다. 2% 안이면 A12n은 비용 기준을 확실히 통과한다. 열은 base에서 기준선(−1.01 K)에 있다.
 3. **1a + GDVFS를 "같은 온도에서 더 빠름"으로 정리:** bypass를 건드리지 않는 변형(A12n 또는 1번)으로 5절의 gem5 쌍을 다시 돌린다. A10g의 −1.57%(18–36% 회수)가 그 변형에서도 남는지 본다.
 
+## 7. bypass-safe 설계 (L2S_10): 단일 cycle loop 밖에만 면적을 준다
+
+### 7.0 결론
+
+FINAL_SUMMARY
+
+### 7.1 설계 규칙과 근거 (`scripts/safe.py`, `table_safe.md`, `safe_summary.json`)
+
+**고정한 것:** int ALU, IQ(wakeup/select), complex ALU다. 면적을 바꾸지 않고, exu 행 안에서 붙여 둔다(순서 [FPU, RF, ROB, int ALU, IQ, MUL]의 뒤쪽 세 조각). 근거: wakeup/select와 bypass는 dependent 명령을 연속 cycle에 내보내려면 한 cycle에 끝나야 하는 loop이다(Palacharla, Jouppi, Smith, ISCA'97 "Complexity-effective superscalar processors"). 그래서 이 유닛이 커지거나 서로 멀어지면 바로 cycle 비용이 된다(5b절: int ALU +1 cycle은 +3.0 ~ +7.9%).
+
+**면적을 줄 수 있는 유닛과 근거:**
+
+| 유닛 | loop 밖인 이유 | 길어지면 늘어나는 것 |
+| --- | --- | --- |
+| ROB | dispatch에서 쓰고 commit에서 읽는다. issue/bypass loop에 들어가지 않는다 | commit 지연(`iewToCommitDelay`) |
+| RF | issue 뒤 별도 read 단계다. 늘어난 단계는 bypass가 가린다(dependent 연속 실행은 유지) | pipeline 깊이(분기 예측 실패 비용) |
+| FPU | 3–5 cycle pipelined 유닛이다(팀 FU pool: FloatAdd 3, FloatMult 5) | FP 연산 지연 |
+| lsu | load-to-use 경로 | load 지연(5b절: +1 cycle은 +0.3 ~ +1.4%) |
+| mmu(TLB) | L1 접근과 병렬인 load 경로 | load 지연 |
+| router | NoC pipeline 단계 | hop 지연 |
+
+**sub-unit floorplan:** exu를 McPAT 하위 유닛 6조각으로 나눴다(4절의 `subblock.py`와 같다. 순서만 루프 묶음이 붙도록 바꿨다). 기준 S0는 팀 block floorplan보다 corr r0.14에서 +2.08 K, stock r0.14에서 +0.93 K 뜨겁다(조각 밀도: int ALU·IQ·MUL 1.2–2.6 W/mm²).
+
+**탐색 (+0.05 mm² 단위 greedy, corr r0.14 base, 목적함수 = S0 대비 8앱 평균):**
+
+| 설계 | 추가 mm²/tile | 배분 (mm²) | dS corr r0.14 / r0.10 / r0.15 | WaFFLe 위 dS | dT (팀 block 대비) corr / stock r0.14 | block 모델 버전 corr r0.14 / stock r0.15 |
+| --- | --- | --- | --- | --- | --- | --- |
+| S0_05 | 0.5 | ROB 0.25, mmu 0.25 | −1.05 / −0.96 / −1.14 | −1.06 | +1.02 / −0.45 | −0.54 / −0.78 |
+| S0_10 | 1.0 | ROB 0.45, mmu 0.45, RF 0.05, FPU 0.05 | −1.51 / −1.39 / −1.64 | −1.51 | +0.56 / −0.93 | −0.83 / −1.12 |
+| **L2S_10** | 1.0 | ROB 0.40, mmu 0.45, RF 0.10, router 0.05 + L2 절반 띠 | **−1.94 / −1.80 / −2.09** | −1.93 | +0.14 / −1.50 | −0.93 / −1.25 |
+
+- dS = 설계 − S0(둘 다 sub-unit), dT = 설계(sub-unit) − 팀 block 기준선. "block 모델 버전"은 같은 배분을 팀 block floorplan에 넣은 것이다(exu 전체가 고르게 커짐). 팀 모델은 exu 안을 구분하지 못하므로, 이 열은 "팀 모델로 보면" 값이다.
+- bus 전력을 int ALU·MUL에 몰아도(`fu`) dS는 0.07–0.14 K 더 크다(`table_safe.md`).
+- 면적은 대부분 ROB와 mmu로 간다. 둘 다 작고 밀도가 높은 조각이다(ROB 0.17 mm², 2.3 W/mm² stock; mmu 0.10 mm², 1.3 W/mm²).
+- 열점은 그대로 루프 묶음(int ALU, IQ, MUL 조각)에 남는다. 그 조각들의 밀도는 건드리지 않았기 때문이다(`table_safe_full.md`). 그래서 이득은 이웃 조각과 행이 차가워져서 생긴다.
+
+### 7.2 같이 쓰는 구조 변경 (2번 요구, `table_safe.md`)
+
+| 구조 | 내용 | +0 mm² dS | +1.0 mm² dS (S0_10 대비 추가) | 비용 추정 | 판정 |
+| --- | --- | --- | --- | --- | --- |
+| CL | int ALU·IQ를 두 cluster로 나누고 그 사이에 RF·ROB | −0.36 | −2.08 (−0.57) | cluster 사이 bypass +1. ALU 2개만 +1인 근사(`--alu-slow 2`): CL_COST | CL_VERDICT |
+| SW | RF·ROB를 반씩 루프 묶음 양옆에 | −0.22 | −1.84 (−0.33) | RF를 두 bank로 나누면 read 배선이 루프 묶음을 가로지른다. gem5 knob으로 재지 못했다(`issueToExecuteDelay`는 모든 dependent chain을 늘려 RF 단계 모델이 아니다, 7.3절) | 넣지 않음 (이득이 L2S보다 작고 비용을 못 잼) |
+| L2S | 사설 L2 절반(0.72 mm²)을 lsu 행과 exu 행 사이의 띠로 | −0.67 | −1.94 (−0.43) | lsu–exu 거리 +0.19 mm(≈15 ps, cycle 333 ps의 4.5%)로 load 경로에 든다. 상한은 load +1 cycle(5b절 +0.3 ~ +1.4%). L2를 두 bank로 두는 것은 사설 L2에서 흔한 구성이다 | **넣음 → L2S_10** |
+
+### 7.3 지연 민감도 (gem5, `table_delay.md`, `delay.json`)
+
+- **처음 묶음("all"):** load +1, `iewToCommitDelay` +1(ROB), `issueToExecuteDelay` +1(RF), router 지연 2를 한 번에 넣었다. 13–28% 느려졌다. 끝까지 돌리지 않고 고정 cycle 창으로 쟀다(blackscholes +25.6, dedup +16.1, streamcluster +27.6, swaptions +13.5%; canneal −30.8%는 위상 잡음으로 본다). 창 방법은 끝난 run에서 확인했다(swaptions IntAlu+1: 창 +3.52% vs 전체 +3.31%, blackscholes +2.98% vs +2.99%).
+- 원인은 `issueToExecuteDelay`로 본다. gem5 O3에서 이것은 issue와 execute 사이를 늘린다. dependent는 실행이 끝나야 깨므로 모든 chain이 한 cycle씩 길어진다(IntAlu +1을 모든 op에 준 것과 비슷하다). bypass가 가리는 RF read 단계의 모델이 아니다. 그래서 이 묶음은 버리고, RF(+0.10 mm², 길이 ×1.07, ≈5 ps)는 배선 지연 계산으로만 다뤘다.
+- **최종 묶음("lrt"):** load/store +1(lsu, mmu, L2 띠), `iewToCommitDelay` +1(ROB), router 지연 2다.
+
+DELAY_TABLE
+
+**배선 지연이 cycle의 몇 %인가:** 최적 repeater 배선은 길이당 지연이 거의 일정하다. 0.18 µm에서 약 55 ps/mm, 35 nm에서 약 80 ps/mm다(UCB 배선 scaling 정리, 아래 출처). 80 ps/mm와 3 GHz(333 ps)로 보면 다음과 같다.
+
+| 유닛 | 면적 비 | 한 변 비 | 늘어난 길이 | 지연 | cycle 대비 |
+| --- | --- | --- | --- | --- | --- |
+| ROB | ×3.31 | ×1.82 | +0.34 mm | 27 ps | 8.2% |
+| mmu | ×5.5 | ×2.35 | +0.43 mm | 34 ps | 10.2% |
+| RF | ×1.14 | ×1.07 | +0.06 mm | 5 ps | 1.4% |
+| router | ×1.35 | ×1.16 | +0.06 mm | 5 ps | 1.5% |
+| L2 띠 (lsu–exu 거리) | – | – | +0.19 mm | 15 ps | 4.5% |
+
+- 한 변 비가 1.1배 안쪽인 RF·router는 cycle의 2% 미만이다. 그래서 +1 cycle은 크게 과대한 상한이다.
+- ROB·mmu는 1.8–2.4배라 8–10%다. 한 cycle보다 작지만, 그 경로에 여유가 없으면 단계 하나가 늘 수 있다. "lrt" 측정은 그 경우의 상한이다.
+- load 경로에는 mmu(10%)와 L2 띠(4.5%)가 함께 놓인다. 합쳐도 cycle의 15%다.
+
+### 7.4 gem5 GDVFS 쌍 (`table_gem5_safe.md`, `gem5_safe.json`)
+
+조건: L2S_10은 sub-unit floorplan을 그대로 online 열 모델에 넣었다(`layout.install`, `p2_fs.py --layout`, 앱별 spec `layouts/gen/L2S_10_<app>_stock.json`). 시작 상태는 그 floorplan의 GDVFS 상태다(`emu_layout.py` 15회. 0.5–1.9 K 진동이 남아 0.2 K 규칙에는 닿지 않았고, 마지막 상태를 썼다). team 쪽은 5절 run을 다시 썼고, streamcluster만 새로 돌렸다(같은 방식). 나머지 조건(바이너리, checkpoint, r 0.15, stock, LRU, 74.5 °C)은 5절과 같다.
+
+GEM5_TABLE
+
+### 7.5 재검토
+REVIEW
+
+### 7.6 판정
+VERDICT
+
+출처: 배선 지연 scaling — [Ho/Horowitz 계열 정리, escholarship](https://escholarship.org/content/qt9sf895pj/qt9sf895pj.pdf); loop 근거 — Palacharla, Jouppi, Smith, "Complexity-Effective Superscalar Processors", ISCA 1997.
+
 ## 파일
 - 표: `table_full.md`(전체 loop 요약), `table_full_apps.md`(앱별, 열점 이동), `table_screen_area.md`, `table_screen_layout.md`, `table_search.md`, `table_perm_ways.md`, `table_emu_gdvfs.md`, `table_gem5.md`, `table_wire.md`, `table_neigh_*.md`, `table_subblock.md`, `table_subsearch.md`
 - 요약 json: `subblock.json`(하위 블록 확인), `sub_grow_corr.json`·`subrobust.json`(하위 블록 탐색·민감도), `summary.json`(전체 loop run별·평균), `screen_summary.json`(screening 평균·앱별, 탐색 경로, 배치, bank)
