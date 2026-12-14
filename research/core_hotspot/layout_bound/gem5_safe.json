@@ -80,9 +80,24 @@
  },
  "streamcluster": {
   "cycles_hf_base": 86082584,
-  "team": null,
-  "L2S_10": null,
-  "delay_pct": null,
-  "delay_kind": null
+  "team": {
+   "cycles": 94937269,
+   "low_pct": 37.30921052631579,
+   "mean_peak_c": 74.58709473684213,
+   "max_peak_c": 75.10000000000002,
+   "emu_low_pct": 42.75436046511628
+  },
+  "L2S_10": {
+   "cycles": 94104915,
+   "low_pct": 27.76671974522293,
+   "mean_peak_c": 74.55097664543527,
+   "max_peak_c": 74.80000000000001,
+   "emu_low_pct": 30.661337209302324
+  },
+  "delay_pct": 5.0312690758048895,
+  "delay_kind": "window 113 records",
+  "gain_pct": 0.8767410404442955,
+  "recovery_pct": 9.400153703943166,
+  "net_pct": -4.154528035360594
  }
 }

@@ -35,6 +35,13 @@
   "records": 427,
   "d_pct": 27.574565716118716
  },
+ "streamcluster_lrt": {
+  "app": "streamcluster",
+  "tag": "lrt",
+  "kind": "window 113 records",
+  "records": 113,
+  "d_pct": 5.0312690758048895
+ },
  "swaptions_all": {
   "app": "swaptions",
   "tag": "all",
