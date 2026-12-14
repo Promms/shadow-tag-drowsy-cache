@@ -10,13 +10,16 @@ all = load/store FU latency +1 (lsu, mmu TLB, L2 strip on the load path), iewToC
 | run | 종류 | 시간 증가 % |
 | --- | --- | --- |
 | blackscholes_all | window 544 records | +25.60 |
-| blackscholes_lrt | window 762 records | +3.35 |
+| blackscholes_lrt | window 921 records | +3.36 |
+| bodytrack_alus2 | window 49 records | +9.66 |
 | bodytrack_lrt | full | +2.86 |
+| bodytrack_lt | window 33 records | +2.07 |
 | canneal_all | window 917 records | -30.65 |
 | canneal_lrt | window 1466 records | -18.96 |
 | dedup_all | window 808 records | +15.82 |
 | dedup_lrt | full | +2.88 |
+| freqmine_lrt | window 123 records | +3.23 |
 | streamcluster_all | window 427 records | +27.57 |
-| streamcluster_lrt | window 860 records | +5.77 |
+| streamcluster_lrt | full | +9.94 |
 | swaptions_all | window 440 records | +13.52 |
 | swaptions_lrt | full | +0.76 |
