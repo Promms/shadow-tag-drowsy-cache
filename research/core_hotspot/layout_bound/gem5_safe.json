@@ -59,11 +59,11 @@
    "max_peak_c": 74.76000000000005,
    "emu_low_pct": 36.36164623467601
   },
-  "delay_pct": 2.9147287988921633,
-  "delay_kind": "window 339 records",
+  "delay_pct": 2.7984276542816877,
+  "delay_kind": "full",
   "gain_pct": 2.450857857189992,
   "recovery_pct": 31.05657754885128,
-  "net_pct": -0.46387094170217136
+  "net_pct": -0.3475697970916958
  },
  "bodytrack": {
   "cycles_hf_base": 72072015,

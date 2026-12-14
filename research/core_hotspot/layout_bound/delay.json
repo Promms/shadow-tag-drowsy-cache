@@ -17,16 +17,16 @@
  "blackscholes_lt": {
   "app": "blackscholes",
   "tag": "lt",
-  "kind": "window 161 records",
-  "records": 161,
-  "d_pct": 3.3371840615606496
+  "kind": "window 478 records",
+  "records": 478,
+  "d_pct": 3.316775765957769
  },
  "bodytrack_alus2": {
   "app": "bodytrack",
   "tag": "alus2",
-  "kind": "window 257 records",
-  "records": 257,
-  "d_pct": 2.8674392689642225
+  "kind": "window 607 records",
+  "records": 607,
+  "d_pct": 9.834090965494035
  },
  "bodytrack_lrt": {
   "app": "bodytrack",
@@ -39,9 +39,9 @@
  "bodytrack_lt": {
   "app": "bodytrack",
   "tag": "lt",
-  "kind": "window 229 records",
-  "records": 229,
-  "d_pct": 2.06338420837473
+  "kind": "window 562 records",
+  "records": 562,
+  "d_pct": 2.144695995141599
  },
  "canneal_all": {
   "app": "canneal",
@@ -75,9 +75,10 @@
  "freqmine_lrt": {
   "app": "freqmine",
   "tag": "lrt",
-  "kind": "window 339 records",
-  "records": 339,
-  "d_pct": 2.9147287988921633
+  "kind": "full",
+  "cycles": 58700687,
+  "cycles_base": 57102709,
+  "d_pct": 2.7984276542816877
  },
  "streamcluster_all": {
   "app": "streamcluster",
@@ -93,6 +94,13 @@
   "cycles": 94636216,
   "cycles_base": 86082584,
   "d_pct": 9.936541867748772
+ },
+ "streamcluster_lt": {
+  "app": "streamcluster",
+  "tag": "lt",
+  "kind": "window 83 records",
+  "records": 83,
+  "d_pct": 0.3512584200418889
  },
  "swaptions_all": {
   "app": "swaptions",
