@@ -15,11 +15,11 @@
    "max_peak_c": 74.79000000000002,
    "emu_low_pct": 37.751831501831504
   },
-  "delay_pct": 0.8189901007651157,
-  "delay_kind": "window 234 records",
+  "delay_pct": 0.8090176129919469,
+  "delay_kind": "window 741 records",
   "gain_pct": 1.8507964509520636,
   "recovery_pct": 27.242940227496675,
-  "net_pct": 1.0318063501869479
+  "net_pct": 1.0417788379601167
  },
  "blackscholes": {
   "cycles_hf_base": 114682424,
@@ -37,11 +37,11 @@
    "max_peak_c": 74.65000000000003,
    "emu_low_pct": 17.888307155322863
   },
-  "delay_pct": 3.3444199125502783,
-  "delay_kind": "window 53 records",
+  "delay_pct": 3.3452046115169276,
+  "delay_kind": "window 641 records",
   "gain_pct": 2.063874761641804,
   "recovery_pct": 23.962739849727015,
-  "net_pct": -1.2805451509084742
+  "net_pct": -1.2813298498751235
  },
  "freqmine": {
   "cycles_hf_base": 57102709,
@@ -81,11 +81,11 @@
    "max_peak_c": 74.69,
    "emu_low_pct": 8.550347222222221
   },
-  "delay_pct": 2.988725539965653,
-  "delay_kind": "window 102 records",
+  "delay_pct": 2.862660354369173,
+  "delay_kind": "full",
   "gain_pct": 2.61288197893077,
   "recovery_pct": 56.364789521562194,
-  "net_pct": -0.37584356103488314
+  "net_pct": -0.2497783754384031
  },
  "streamcluster": {
   "cycles_hf_base": 86082584,
@@ -103,10 +103,10 @@
    "max_peak_c": 74.80000000000001,
    "emu_low_pct": 30.661337209302324
   },
-  "delay_pct": 5.448638357495406,
-  "delay_kind": "window 330 records",
+  "delay_pct": 5.745138834826569,
+  "delay_kind": "window 806 records",
   "gain_pct": 0.8767410404442955,
   "recovery_pct": 9.400153703943166,
-  "net_pct": -4.571897317051111
+  "net_pct": -4.868397794382274
  }
 }
