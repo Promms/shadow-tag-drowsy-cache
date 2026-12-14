@@ -141,7 +141,27 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 
 ### 7.0 결론
 
-FINAL_SUMMARY
+**최종 설계 L2S_10:** exu를 McPAT 하위 유닛으로 나눈 floorplan에서 단일 cycle loop 밖의 유닛에만 tile당 +1.0 mm²를 준다. tile은 13.77 → 14.77 mm²(+7.3%), 다이는 223.9 → 239.9 mm²(+7.1%)다.
+
+| 유닛 | 원래 mm² | 추가 mm²/tile | 새 mm² (배) | 다이 대비 추가 | loop 밖인 근거 (7.1절) |
+| --- | --- | --- | --- | --- | --- |
+| ROB | 0.173 | +0.40 | 0.573 (×3.31) | +2.86% | dispatch에서 쓰고 commit에서 읽는다. issue/bypass loop에 없다 |
+| mmu (TLB) | 0.100 | +0.45 | 0.550 (×5.48) | +3.22% | L1 접근과 병렬인 load 경로다 |
+| RF | 0.703 | +0.10 | 0.803 (×1.14) | +0.71% | issue 뒤 별도 read 단계다. bypass가 가린다 |
+| router | 0.144 | +0.05 | 0.194 (×1.35) | +0.36% | NoC pipeline 단계다 |
+| 사설 L2 | 1.431 | 0 | 0.715 × 2 띠 | 0 | 절반을 lsu 행과 exu 행 사이 띠로 옮겼다. lsu–exu 거리 +0.19 mm(load 경로) |
+| int ALU, IQ, complex ALU | 0.154, 0.212, 0.115 | 0 | 그대로, 붙여 둠 | 0 | 단일 cycle loop라 고정했다 |
+| FPU, lsu, ren, ifu, LLC | – | 0 | 그대로 | 0 | – |
+
+| 항목 | 값 |
+| --- | --- |
+| 온도, 하위 유닛 기준(S0 대비) 8앱 Δpeak, 자기 정상 상태 | corr r0.10 / 0.14 / 0.15: −1.78 / −1.94 / −2.05 K. stock: −1.71 / −2.32 / −1.85 K. WaFFLe 위 corr r0.14 −1.92 K |
+| 온도, 팀 block 기준 | corr r0.14 +0.14 K, stock r0.14 −1.39 K, stock r0.15 −1.07 K (S0 자체가 팀 block보다 corr +2.08, stock +0.93 K 뜨겁다) |
+| 33 ms 창 | 자기 정상 상태와 0.01 ~ 0.23 K 차이이고 창 쪽이 조금 더 크다(corr r0.14 S0 대비 own −1.94, 창 −2.02 K; 가장 큰 차이는 WaFFLe stock r0.15 −1.72 / −1.95 K, `table_safe_full.md`) |
+| GDVFS gem5, 팀 layout 대비 | 5앱 모두 빠르다: +0.88 ~ +2.61%, 평균 +1.97%. GDVFS 손실 회수 9 ~ 56% |
+| 지연 상한(lrt: load/store +1, ROB commit +1, router 2) | ⟨LRT_RANGE⟩ |
+| 순이득(이득 − 지연 상한) | ⟨NET_RANGE⟩ |
+| 판정 | ⟨VERDICT_SHORT⟩ |
 
 ### 7.1 설계 규칙과 근거 (`scripts/safe.py`, `table_safe.md`, `safe_summary.json`)
 
@@ -189,7 +209,7 @@ FINAL_SUMMARY
 
 DELAY_TABLE
 
-**배선 지연이 cycle의 몇 %인가:** 최적 repeater 배선은 길이당 지연이 거의 일정하다. 0.18 µm에서 약 55 ps/mm, 35 nm에서 약 80 ps/mm다(UCB 배선 scaling 정리, 아래 출처). 80 ps/mm와 3 GHz(333 ps)로 보면 다음과 같다.
+**배선 지연이 cycle의 몇 %인가:** 최적 repeater 배선은 길이당 지연이 거의 일정하다. 0.18 µm에서 약 55 ps/mm, 35 nm에서 약 80 ps/mm다(배선 scaling 문헌(escholarship), 아래 출처). 80 ps/mm와 3 GHz(333 ps)로 보면 다음과 같다.
 
 | 유닛 | 면적 비 | 한 변 비 | 늘어난 길이 | 지연 | cycle 대비 |
 | --- | --- | --- | --- | --- | --- |
@@ -207,7 +227,22 @@ DELAY_TABLE
 
 조건: L2S_10은 sub-unit floorplan을 그대로 online 열 모델에 넣었다(`layout.install`, `p2_fs.py --layout`, 앱별 spec `layouts/gen/L2S_10_<app>_stock.json`). 시작 상태는 그 floorplan의 GDVFS 상태다(`emu_layout.py` 15회. 0.5–1.9 K 진동이 남아 0.2 K 규칙에는 닿지 않았고, 마지막 상태를 썼다). team 쪽은 5절 run을 다시 썼고, streamcluster만 새로 돌렸다(같은 방식). 나머지 조건(바이너리, checkpoint, r 0.15, stock, LRU, 74.5 °C)은 5절과 같다.
 
-GEM5_TABLE
+| 앱 | cycles vs HF base %: team / L2S_10 | L2S_10 이득 % | 회수 % | 낮은 동작점 %: team / L2S_10 (예측) | peak 시간 평균 °C: team / L2S_10 | 같은 앱 A10g 이득 % (5절) |
+| --- | --- | --- | --- | --- | --- | --- |
+| swaptions | +7.29 / +5.30 | +1.85 | 27 | 62.8 / 46.3 (49.3 / 37.8) | 74.70 / 74.68 | +1.37 |
+| blackscholes | +9.42 / +7.17 | +2.06 | 24 | 29.5 / 18.0 (29.5 / 17.9) | 74.58 / 74.57 | +1.53 |
+| freqmine | +8.57 / +5.91 | +2.45 | 31 | 61.7 / 43.7 (48.8 / 36.4) | 74.68 / 74.65 | +1.71 |
+| bodytrack | +4.86 / +2.12 | +2.61 | 56 | 19.6 / 8.7 (18.8 / 8.6) | 74.11 / 74.12 | +1.68 |
+| streamcluster | +10.29 / +9.32 | +0.88 | 9 | 37.3 / 27.8 (42.8 / 30.7) | 74.59 / 74.55 | – |
+| 평균 | | +1.97 (5앱), +2.24 (4앱) | | | | +1.57 (4앱) |
+
+- 이득 = 1 − L2S_10 cycles / team cycles(같은 일, ROI ticks / 333). 회수 = team이 HF base보다 잃은 cycle 중 되찾은 몫이다. 10 run 모두 rc=0이다(team 4개는 5절 run, streamcluster team은 새 run).
+- **L2S_10 floorplan에서 GDVFS run이 5앱 모두 빠르다.** 같은 4앱에서 A10g(+1.37 ~ +1.71%)보다 크다(+1.85 ~ +2.61%). L2S_10은 다이 +7.1%로 A10g(+7.3%)와 면적이 같고, exu 중 bypass loop는 건드리지 않았다.
+- 잡음 바닥(같은 앱 run 두 개: 0.00 ~ 0.08%, c6_gating 4절)보다 streamcluster(+0.88%)도 11배 크다.
+- 온도는 두 floorplan이 같다(peak 시간 평균 차 ≤ 0.04 K). GDVFS가 74.5 °C에 잡고 있으므로 이득은 시간으로 나온다.
+- streamcluster는 낮은 동작점 시간이 37.3 → 27.8%로 줄었는데 cycle 이득은 0.88%(회수 9%)뿐이다. 다른 4앱은 낮은 동작점 시간 감소 몫에 비해 회수가 24 ~ 56%다. 원인은 확인하지 않았다.
+- **예측과 실측:** 낮은 동작점 시간의 상대 감소는 gem5 / 에뮬레이션이 swaptions −26 / −23%, blackscholes −39 / −39%, freqmine −29 / −25%, bodytrack −56 / −54%, streamcluster −25 / −28%다. blackscholes·bodytrack은 절대값도 0.1 %p 안에서 맞는다. swaptions·freqmine은 gem5 쪽 절대값이 7 ~ 13 %p 크다. 5절과 c6_gating 설계 B에서 같은 두 앱에서 본 차이와 같다. 에뮬레이션 시작 상태는 15회 반복 뒤에도 0.5 ~ 1.9 K 진동이 남았지만, 상대 감소는 그 영향을 받지 않았다.
+- 모델 차이: online GDVFS는 L2S_10에서 하위 유닛 floorplan을, team에서 block floorplan을 읽는다. 하위 유닛 모델은 같은 전력에서 더 뜨겁게 본다(S0 − team: stock r0.15 +0.78 K). 그러니 이 비교는 L2S_10 쪽에 불리한 쪽이다.
 
 ### 7.5 재검토
 REVIEW
