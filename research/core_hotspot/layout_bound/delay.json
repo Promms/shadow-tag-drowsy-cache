@@ -9,16 +9,24 @@
  "canneal_all": {
   "app": "canneal",
   "tag": "all",
-  "kind": "window 915 records",
-  "records": 915,
-  "d_pct": -30.75108406833801
+  "kind": "window 917 records",
+  "records": 917,
+  "d_pct": -30.65438806550931
  },
  "dedup_all": {
   "app": "dedup",
   "tag": "all",
-  "kind": "window 807 records",
-  "records": 807,
-  "d_pct": 16.057171947479176
+  "kind": "window 808 records",
+  "records": 808,
+  "d_pct": 15.815140760677027
+ },
+ "dedup_lrt": {
+  "app": "dedup",
+  "tag": "lrt",
+  "kind": "full",
+  "cycles": 134580782,
+  "cycles_base": 130814522,
+  "d_pct": 2.8790840209621305
  },
  "streamcluster_all": {
   "app": "streamcluster",

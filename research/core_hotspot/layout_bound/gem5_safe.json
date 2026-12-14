@@ -1,0 +1,88 @@
+{
+ "swaptions": {
+  "cycles_hf_base": 81938731,
+  "team": {
+   "cycles": 87911126,
+   "low_pct": 62.84090909090909,
+   "mean_peak_c": 74.70379545454547,
+   "max_peak_c": 74.92000000000002,
+   "emu_low_pct": 49.30555555555556
+  },
+  "L2S_10": {
+   "cycles": 86284070,
+   "low_pct": 46.29200463499421,
+   "mean_peak_c": 74.67533024333721,
+   "max_peak_c": 74.79000000000002,
+   "emu_low_pct": 37.751831501831504
+  },
+  "delay_pct": null,
+  "delay_kind": null,
+  "gain_pct": 1.8507964509520636,
+  "recovery_pct": 27.242940227496675,
+  "net_pct": null
+ },
+ "blackscholes": {
+  "cycles_hf_base": 114682424,
+  "team": {
+   "cycles": 125490754,
+   "low_pct": 29.52191235059761,
+   "mean_peak_c": 74.58459760956177,
+   "max_peak_c": 74.69,
+   "emu_low_pct": 29.49389179755672
+  },
+  "L2S_10": null,
+  "delay_pct": null,
+  "delay_kind": null
+ },
+ "freqmine": {
+  "cycles_hf_base": 57102709,
+  "team": {
+   "cycles": 61995109,
+   "low_pct": 61.71370967741935,
+   "mean_peak_c": 74.67519354838711,
+   "max_peak_c": 74.84000000000003,
+   "emu_low_pct": 48.82880910683012
+  },
+  "L2S_10": {
+   "cycles": 60475697,
+   "low_pct": 43.71900826446281,
+   "mean_peak_c": 74.65076033057854,
+   "max_peak_c": 74.76000000000005,
+   "emu_low_pct": 36.36164623467601
+  },
+  "delay_pct": null,
+  "delay_kind": null,
+  "gain_pct": 2.450857857189992,
+  "recovery_pct": 31.05657754885128,
+  "net_pct": null
+ },
+ "bodytrack": {
+  "cycles_hf_base": 72072015,
+  "team": {
+   "cycles": 75575438,
+   "low_pct": 19.560185185185187,
+   "mean_peak_c": 74.10765873015875,
+   "max_peak_c": 74.71000000000004,
+   "emu_low_pct": 18.802083333333332
+  },
+  "L2S_10": {
+   "cycles": 73600741,
+   "low_pct": 8.734735413839891,
+   "mean_peak_c": 74.12445047489825,
+   "max_peak_c": 74.69,
+   "emu_low_pct": 8.550347222222221
+  },
+  "delay_pct": null,
+  "delay_kind": null,
+  "gain_pct": 2.61288197893077,
+  "recovery_pct": 56.364789521562194,
+  "net_pct": null
+ },
+ "streamcluster": {
+  "cycles_hf_base": 86082584,
+  "team": null,
+  "L2S_10": null,
+  "delay_pct": null,
+  "delay_kind": null
+ }
+}
