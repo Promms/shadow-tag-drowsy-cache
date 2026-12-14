@@ -6,6 +6,20 @@
   "records": 544,
   "d_pct": 25.601480468545113
  },
+ "blackscholes_lrt": {
+  "app": "blackscholes",
+  "tag": "lrt",
+  "kind": "window 53 records",
+  "records": 53,
+  "d_pct": 3.3444199125502783
+ },
+ "bodytrack_lrt": {
+  "app": "bodytrack",
+  "tag": "lrt",
+  "kind": "window 102 records",
+  "records": 102,
+  "d_pct": 2.988725539965653
+ },
  "canneal_all": {
   "app": "canneal",
   "tag": "all",
@@ -38,9 +52,9 @@
  "streamcluster_lrt": {
   "app": "streamcluster",
   "tag": "lrt",
-  "kind": "window 113 records",
-  "records": 113,
-  "d_pct": 5.0312690758048895
+  "kind": "window 330 records",
+  "records": 330,
+  "d_pct": 5.448638357495406
  },
  "swaptions_all": {
   "app": "swaptions",
@@ -48,5 +62,12 @@
   "kind": "window 440 records",
   "records": 440,
   "d_pct": 13.520379656589787
+ },
+ "swaptions_lrt": {
+  "app": "swaptions",
+  "tag": "lrt",
+  "kind": "window 234 records",
+  "records": 234,
+  "d_pct": 0.8189901007651157
  }
 }

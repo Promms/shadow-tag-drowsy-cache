@@ -1,2 +1,4 @@
+run_D.sh bodytrack lt --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1 --o3-delay iewToCommitDelay=1
+run_D.sh blackscholes lt --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1 --o3-delay iewToCommitDelay=1
 run_D.sh streamcluster lt --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1 --o3-delay iewToCommitDelay=1
 run_D.sh dedup lt --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1 --o3-delay iewToCommitDelay=1
