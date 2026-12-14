@@ -55,6 +55,8 @@ for a, x in R.items():
              f"{f(x['recovery_pct'], '+.0f')} | {f(x['delay_pct'])}{'' if not x['delay_kind'] or x['delay_kind'] == 'full' else ' (창)'} | {f(x['net_pct'])} | "
              f"{t['low_pct']:.1f} / {v['low_pct']:.1f} ({t['emu_low_pct']:.1f} / {v['emu_low_pct']:.1f}) | {t['mean_peak_c']:.2f} / {v['mean_peak_c']:.2f} |")
 if ok:
-    m = lambda k: sum(x[k] for x in ok if x[k] is not None) / max(1, sum(x[k] is not None for x in ok))
-    L.append(f"| 평균 ({len(ok)}앱) | | {m('gain_pct'):+.2f} | | {m('delay_pct'):+.2f} | {m('net_pct'):+.2f} | | |")
+    def m(k):
+        v = [x[k] for x in ok if x[k] is not None]
+        return f'{sum(v) / len(v):+.2f} ({len(v)}앱)' if v else '–'
+    L.append(f"| 평균 | | {m('gain_pct')} | | {m('delay_pct')} | {m('net_pct')} | | |")
 (O / 'table_gem5_safe.md').write_text('\n'.join(L) + '\n', encoding='utf8'); print('\n'.join(L))
