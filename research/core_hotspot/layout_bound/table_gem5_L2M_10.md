@@ -9,7 +9,7 @@ power-share-weighted mean of its pieces (layout.install); the team floorplan rea
 
 | 앱 | cycles vs HF base %: team / L2M_10 | 이득 % | 회수 % | 지연 비용 % (lr) | 순이득 % | 낮은 동작점 %: team / L2M_10 (예측) | peak 시간 평균 °C: team / L2M_10 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| swaptions | 진행 중 | | | +0.56 | | | |
+| swaptions | 진행 중 | | | +0.52 | | | |
 | blackscholes | 진행 중 | | | – | | | |
 | freqmine | +8.57 / +6.20 | +2.18 | +28 | +1.70 | +0.48 | 61.7 / 45.8 (48.8 / 38.1) | 74.68 / 74.66 |
 | bodytrack | +4.86 / +2.51 | +2.24 | +48 | +2.64 | -0.40 | 19.6 / 10.0 (18.8 / 9.8) | 74.11 / 74.18 |

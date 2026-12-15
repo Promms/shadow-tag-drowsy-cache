@@ -9,8 +9,8 @@
    "emu_low_pct": 49.30555555555556
   },
   "L2M_10": null,
-  "delay_pct": 0.5595958793159994,
-  "delay_kind": "window 778 records"
+  "delay_pct": 0.518135922803098,
+  "delay_kind": "full"
  },
  "blackscholes": {
   "cycles_hf_base": 114682424,

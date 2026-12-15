@@ -140,9 +140,10 @@
  "swaptions_lr": {
   "app": "swaptions",
   "tag": "lr",
-  "kind": "window 778 records",
-  "records": 778,
-  "d_pct": 0.5595958793159994
+  "kind": "full",
+  "cycles": 82363285,
+  "cycles_base": 81938731,
+  "d_pct": 0.518135922803098
  },
  "swaptions_lrt": {
   "app": "swaptions",
