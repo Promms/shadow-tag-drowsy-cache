@@ -1,5 +1,11 @@
 # 재개 메모 (2026-12-14 PC 재시작으로 중단)
 
+## 재개 결과 (2026-12-14 12:57 ~ 2026-12-16)
+- 중단된 run 5개는 `$D/killed_20261214/`로 옮겼다. batch 2, 3은 끝났다(canneal lrt는 창 값으로 멈춤).
+- 추가로 돌린 것: batch 4 `lt`(router 없는 묶음, 4앱), batch 5 `lr` 3앱 + L2M_10 GDVFS 4앱, batch 6 load만(`l`, streamcluster·dedup), batch 7 streamcluster L2M_10 GDVFS. `jobs_batch4.txt` ~ `jobs_batch7.txt`, `fill_any.sh`.
+- HotSpot 후처리 A10d/A20d/R1 waffle stock 0.15(freqmine·swaptions) 5개를 다시 시작했다(freqmine R1은 이미 있음). 33 ms 창 transient가 매우 느려 2026-12-16 오전에도 진행 중이다(`$D/runs_hs_resume.out`, 끝나면 `runs.log`에 기록). 기준선이 수렴하지 않는 칸이라 README 표에는 쓰지 않으므로 결과를 기다리지 않았다. 끝난 뒤 `make_tables.py`를 다시 돌리면 `table_full.md`의 해당 칸이 채워진다.
+- 결과와 판정은 README 7절에 있다. 아래는 재시작 당시의 메모다.
+
 2026-12-14 약 13:00에 코디네이터가 PC1 WSL의 queue, gem5, bound_layout, hotspot을 종료했다. 이 파일은 그때까지의 상태와 이어 가는 방법이다. 경로 `$D` = `~/projects/swe3021-toolchain/p2check/layout_bound`, `$L` = 이 폴더(`/mnt/c/Users/user/orca/workspaces/swe3021-multicore-thermal/weakfish/research/core_hotspot/layout_bound`).
 
 ## 끝난 것 (다시 돌리지 않음)

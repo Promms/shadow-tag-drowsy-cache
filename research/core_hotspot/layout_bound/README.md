@@ -315,11 +315,11 @@ L2S_10의 지연 상한은 ROB commit +1(CPU 쪽 앱)과 router +1(메모리·No
 출처: 배선 지연 scaling — [Ho/Horowitz 계열 정리, escholarship](https://escholarship.org/content/qt9sf895pj/qt9sf895pj.pdf); loop 근거 — Palacharla, Jouppi, Smith, "Complexity-Effective Superscalar Processors", ISCA 1997.
 
 ## 파일
-- 표: `table_full.md`(전체 loop 요약), `table_full_apps.md`(앱별, 열점 이동), `table_screen_area.md`, `table_screen_layout.md`, `table_search.md`, `table_perm_ways.md`, `table_emu_gdvfs.md`, `table_gem5.md`, `table_wire.md`, `table_neigh_*.md`, `table_subblock.md`, `table_subsearch.md`
-- 요약 json: `subblock.json`(하위 블록 확인), `sub_grow_corr.json`·`subrobust.json`(하위 블록 탐색·민감도), `summary.json`(전체 loop run별·평균), `screen_summary.json`(screening 평균·앱별, 탐색 경로, 배치, bank)
-- `layouts/*.json`(spec), `flp/*.flp`, `variants/*.json`(screening 변형 목록), `jobs_full_*.txt`
-- `scripts/`: `layout.py`, `lin.py`, `screen.py`, `summ_screen.py`, `search_layout.py`, `perm_bound.py`, `neigh_table.py`, `bound_layout.py`, `runs.sh`, `launch.sh`, `make_tables.py`, `make_screen_tables.py`, `emu_layout.py`, `subblock.py`, `subsearch.py`, `subrobust.py`, `run_L.sh`, `queue_L.sh`, `post_L.py`, `run_W.sh`, `queue_W.sh`, `post_W.py`
-- 팀 코드 변경(이 브랜치만, 옵션을 안 주면 동작 같음): `problem2/gem5/p2_fs.py --layout`, `--op-lat-add`(`p2_core.configure_core(op_lat_add=)`)
+- 표: `table_full.md`(전체 loop 요약), `table_full_apps.md`(앱별, 열점 이동), `table_screen_area.md`, `table_screen_layout.md`, `table_search.md`, `table_perm_ways.md`, `table_emu_gdvfs.md`, `table_gem5.md`, `table_wire.md`, `table_neigh_*.md`, `table_subblock.md`, `table_subsearch.md`; 7절: `table_safe.md`(screening, 설계 전부), `table_safe_full.md`(L2S_10 전체 loop), `table_delay.md`(지연 run), `table_gem5_safe.md`(L2S_10 GDVFS 쌍), `table_gem5_L2M_10.md`(L2M_10 GDVFS 쌍)
+- 요약 json: `subblock.json`(하위 블록 확인), `sub_grow_corr.json`·`subrobust.json`(하위 블록 탐색·민감도), `summary.json`(전체 loop run별·평균), `screen_summary.json`(screening 평균·앱별, 탐색 경로, 배치, bank); 7절: `safe_summary.json`, `safe_full.json`, `delay.json`, `gem5_safe.json`, `gem5_L2M_10.json`, `safe_nodelay_search.json`·`safe_norob_search.json`·`safe_load_search.json`(제한 greedy 경로)
+- `layouts/*.json`(spec), `flp/*.flp`, `variants/*.json`(screening 변형 목록; 7절 `safe_designs.json`, `safe_nodelay.json`, `safe_norob.json`), `layouts/gen/<design>_<app>_<bl>.json`(앱별 하위 유닛 spec), `jobs_*.txt`
+- `scripts/`: `layout.py`, `lin.py`, `screen.py`, `summ_screen.py`, `search_layout.py`, `perm_bound.py`, `neigh_table.py`, `bound_layout.py`, `runs.sh`, `launch.sh`, `make_tables.py`, `make_screen_tables.py`, `emu_layout.py`, `subblock.py`, `subsearch.py`, `subrobust.py`, `run_L.sh`, `queue_L.sh`, `post_L.py`, `run_W.sh`, `queue_W.sh`, `post_W.py`; 7절: `safe.py`, `summ_safe.py`, `gen_safe_specs.py`, `make_safe_full.py`, `run_L2.sh`, `run_L2_after_emu.sh`, `run_D.sh`, `post_D.py`, `post_L2.py`(design·지연 tag 인자), `queue_any.sh`, `fill_any.sh`(gem5.opt 수 기준 slot 채우기)
+- 팀 코드 변경(이 브랜치만, 옵션을 안 주면 동작 같음): `problem2/gem5/p2_fs.py --layout`, `--op-lat-add`(`p2_core.configure_core(op_lat_add=)`), `--o3-delay`, `--alu-slow`(FUPool 구조상 모든 IntAlu +1과 같음, docstring에 적음), `--router-latency`
 
 PC1 원본(커밋 안 함, `~/projects/swe3021-toolchain/p2check/layout_bound/`):
 
@@ -330,7 +330,10 @@ PC1 원본(커밋 안 함, `~/projects/swe3021-toolchain/p2check/layout_bound/`)
 | `search/` | 탐색 기록 |
 | `R/R_<r>.json` | R 행렬 |
 | `emu/`, `emu.log` | GDVFS 에뮬레이션 |
-| `runs_L/`, `runs_W/` | gem5 run (GDVFS 쌍, 배선 지연) |
+| `runs_L/`, `runs_W/`, `runs_D/` | gem5 run (GDVFS 쌍, 배선 지연, 7절 지연 묶음) |
+| `safe/` | 7절 screening 원본(`eval*.jsonl`, `search_*.json`) |
+| `killed_20261214/` | PC 재시작으로 멈춘 run 5개(쓰지 않음) |
+| `repoX/`, `repoY/` | 7절 지연 run(4e397f9)·GDVFS 쌍(bc9648e + L2M_10 spec) 사본 |
 | `repoW/` | 배선 지연 run이 쓰는 사본(67b19bd) |
 | `repo/` | gem5 run이 쓰는 이 브랜치 사본(82d2e40 + layouts) |
 | `runs.log` | 전체 loop 기록 |
