@@ -1,0 +1,5 @@
+run_L2_emu.sh swaptions L2L_10
+run_L2_emu.sh blackscholes L2L_10
+run_L2_emu.sh freqmine L2L_10
+run_L2_emu.sh bodytrack L2L_10
+run_L2_emu.sh streamcluster L2L_10
