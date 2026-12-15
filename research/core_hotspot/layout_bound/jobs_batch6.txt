@@ -1,0 +1,2 @@
+run_D.sh streamcluster l --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1
+run_D.sh dedup l --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1
