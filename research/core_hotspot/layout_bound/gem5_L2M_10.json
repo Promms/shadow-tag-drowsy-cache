@@ -1,0 +1,76 @@
+{
+ "swaptions": {
+  "cycles_hf_base": 81938731,
+  "team": {
+   "cycles": 87911126,
+   "low_pct": 62.84090909090909,
+   "mean_peak_c": 74.70379545454547,
+   "max_peak_c": 74.92000000000002,
+   "emu_low_pct": 49.30555555555556
+  },
+  "L2M_10": null,
+  "delay_pct": 0.5579824868999994,
+  "delay_kind": "window 686 records"
+ },
+ "blackscholes": {
+  "cycles_hf_base": 114682424,
+  "team": {
+   "cycles": 125490754,
+   "low_pct": 29.52191235059761,
+   "mean_peak_c": 74.58459760956177,
+   "max_peak_c": 74.69,
+   "emu_low_pct": 29.49389179755672
+  },
+  "L2M_10": null,
+  "delay_pct": null,
+  "delay_kind": null
+ },
+ "freqmine": {
+  "cycles_hf_base": 57102709,
+  "team": {
+   "cycles": 61995109,
+   "low_pct": 61.71370967741935,
+   "mean_peak_c": 74.67519354838711,
+   "max_peak_c": 74.84000000000003,
+   "emu_low_pct": 48.82880910683012
+  },
+  "L2M_10": null,
+  "delay_pct": 1.7028474078173872,
+  "delay_kind": "full"
+ },
+ "bodytrack": {
+  "cycles_hf_base": 72072015,
+  "team": {
+   "cycles": 75575438,
+   "low_pct": 19.560185185185187,
+   "mean_peak_c": 74.10765873015875,
+   "max_peak_c": 74.71000000000004,
+   "emu_low_pct": 18.802083333333332
+  },
+  "L2M_10": {
+   "cycles": 73884401,
+   "low_pct": 10.030446549391069,
+   "mean_peak_c": 74.17834912043304,
+   "max_peak_c": 74.75,
+   "emu_low_pct": 9.774305555555555
+  },
+  "delay_pct": 2.6351060116745817,
+  "delay_kind": "full",
+  "gain_pct": 2.237548395022204,
+  "recovery_pct": 48.26813661952896,
+  "net_pct": -0.39755761665237754
+ },
+ "streamcluster": {
+  "cycles_hf_base": 86082584,
+  "team": {
+   "cycles": 94937269,
+   "low_pct": 37.30921052631579,
+   "mean_peak_c": 74.58709473684213,
+   "max_peak_c": 75.10000000000002,
+   "emu_low_pct": 42.75436046511628
+  },
+  "L2M_10": null,
+  "delay_pct": null,
+  "delay_kind": null
+ }
+}
