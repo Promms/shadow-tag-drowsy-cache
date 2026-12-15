@@ -125,9 +125,10 @@
  "streamcluster_l": {
   "app": "streamcluster",
   "tag": "l",
-  "kind": "window 676 records",
-  "records": 676,
-  "d_pct": 0.8426205561873568
+  "kind": "full",
+  "cycles": 86863335,
+  "cycles_base": 86082584,
+  "d_pct": 0.9069790470044525
  },
  "streamcluster_lrt": {
   "app": "streamcluster",
