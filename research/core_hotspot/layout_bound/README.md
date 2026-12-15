@@ -159,8 +159,8 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 | 온도, 팀 block 기준 | corr r0.14 +0.14 K, stock r0.14 −1.39 K, stock r0.15 −1.07 K (S0 자체가 팀 block보다 corr +2.08, stock +0.93 K 뜨겁다) |
 | 33 ms 창 | 자기 정상 상태와 0.01 ~ 0.23 K 차이이고 창 쪽이 조금 더 크다(corr r0.14 S0 대비 own −1.94, 창 −2.02 K; 가장 큰 차이는 WaFFLe stock r0.15 −1.72 / −1.95 K, `table_safe_full.md`) |
 | GDVFS gem5, 팀 layout 대비 | 5앱 모두 빠르다: +0.88 ~ +2.61%, 평균 +1.97%. GDVFS 손실 회수 9 ~ 56% |
-| 지연 상한(lrt: load/store +1, ROB commit +1, router 2) | ⟨LRT_RANGE⟩ |
-| 순이득(이득 − 지연 상한) | ⟨NET_RANGE⟩ |
+| 지연 상한(lrt: load/store +1, ROB commit +1, router 2) | GDVFS 5앱 +0.76 ~ +9.94%, 평균 +3.95%. dedup +2.88%. 2% 안은 swaptions뿐 |
+| 순이득(이득 − 지연 상한) | −9.06 ~ +1.09%, 5앱 평균 −1.98% (+1% 이상은 swaptions뿐) |
 | 판정 | ⟨VERDICT_SHORT⟩ |
 
 ### 7.1 설계 규칙과 근거 (`scripts/safe.py`, `table_safe.md`, `safe_summary.json`)
@@ -211,10 +211,10 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 
 | 앱 | load +1 (l, 5b절) | load + ROB (lt) | load + router (lr) | load + ROB + router (lrt) | ROB 몫 (lt − l) | router 몫 (lrt − lt) |
 | --- | --- | --- | --- | --- | --- | --- |
-| swaptions | +0.33 | – | ⟨SW_LR⟩ | +0.76 | – | – |
+| swaptions | +0.33 | – | +0.52 | +0.76 | – | – |
 | blackscholes | +1.30 | +3.36 | – | +3.39 | +2.06 | +0.03 |
-| freqmine | +1.35 | – | ⟨FR_LR⟩ | +2.80 | – | – |
-| bodytrack | +1.15 | +2.25 | ⟨BO_LR⟩ | +2.86 | +1.10 | +0.61 |
+| freqmine | +1.35 | – | +1.70 | +2.80 | – | – |
+| bodytrack | +1.15 | +2.25 | +2.64 | +2.86 | +1.10 | +0.61 |
 | streamcluster | ⟨SC_L⟩ | +2.25 | – | +9.94 | ⟨SC_ROB⟩ | +7.69 |
 | dedup | ⟨DE_L⟩ | +1.16 | – | +2.88 | ⟨DE_ROB⟩ | +1.72 |
 | canneal | – | – | – | −18.96 (창, 1466 기록) | – | – |
