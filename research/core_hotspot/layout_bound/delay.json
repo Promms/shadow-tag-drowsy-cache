@@ -33,9 +33,10 @@
  "bodytrack_lr": {
   "app": "bodytrack",
   "tag": "lr",
-  "kind": "window 78 records",
-  "records": 78,
-  "d_pct": 2.517791579386386
+  "kind": "full",
+  "cycles": 73971189,
+  "cycles_base": 72072015,
+  "d_pct": 2.6351060116745817
  },
  "bodytrack_lrt": {
   "app": "bodytrack",
@@ -93,9 +94,9 @@
  "freqmine_lr": {
   "app": "freqmine",
   "tag": "lr",
-  "kind": "window 72 records",
-  "records": 72,
-  "d_pct": 2.5889567169290917
+  "kind": "window 571 records",
+  "records": 571,
+  "d_pct": 1.6247770182492571
  },
  "freqmine_lrt": {
   "app": "freqmine",
@@ -138,9 +139,9 @@
  "swaptions_lr": {
   "app": "swaptions",
   "tag": "lr",
-  "kind": "window 26 records",
-  "records": 26,
-  "d_pct": 0.5426148532853947
+  "kind": "window 565 records",
+  "records": 565,
+  "d_pct": 0.5725885040655854
  },
  "swaptions_lrt": {
   "app": "swaptions",

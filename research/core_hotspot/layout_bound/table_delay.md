@@ -13,7 +13,7 @@ all = load/store FU latency +1 (lsu, mmu TLB, L2 strip on the load path), iewToC
 | blackscholes_lrt | full | +3.39 |
 | blackscholes_lt | full | +3.36 |
 | bodytrack_alus2 | full | +7.91 |
-| bodytrack_lr | window 78 records | +2.52 |
+| bodytrack_lr | full | +2.64 |
 | bodytrack_lrt | full | +2.86 |
 | bodytrack_lt | full | +2.25 |
 | canneal_all | window 917 records | -30.65 |
@@ -21,11 +21,11 @@ all = load/store FU latency +1 (lsu, mmu TLB, L2 strip on the load path), iewToC
 | dedup_all | window 808 records | +15.82 |
 | dedup_lrt | full | +2.88 |
 | dedup_lt | full | +1.16 |
-| freqmine_lr | window 72 records | +2.59 |
+| freqmine_lr | window 571 records | +1.62 |
 | freqmine_lrt | full | +2.80 |
 | streamcluster_all | window 427 records | +27.57 |
 | streamcluster_lrt | full | +9.94 |
 | streamcluster_lt | full | +2.25 |
 | swaptions_all | window 440 records | +13.52 |
-| swaptions_lr | window 26 records | +0.54 |
+| swaptions_lr | window 565 records | +0.57 |
 | swaptions_lrt | full | +0.76 |
