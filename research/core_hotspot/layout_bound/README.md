@@ -299,7 +299,18 @@ L2S_10의 지연 상한은 ROB commit +1(CPU 쪽 앱)과 router +1(메모리·No
 - **gem5 쌍의 모델 차이:** L2S_10·L2M_10 run은 하위 유닛 floorplan을, team run은 block floorplan을 online 열 모델로 쓴다. 하위 유닛 모델이 같은 전력에서 더 뜨겁게 보므로 이 비교는 새 설계에 불리한 쪽이다.
 
 ### 7.7 판정
-VERDICT
+
+기준: (온도 Δpeak ≤ −1.0 K 또는 GDVFS 순이득 ≥ +1%) 그리고 지연 비용을 넣은 성능 비용 ≤ 2%. 지연 비용은 늘린 유닛마다 +1 cycle인 상한(gem5)이다.
+
+| 설계 | 온도: S0 대비 / 팀 block 대비 (corr r0.14, stock r0.14) | GDVFS 이득 (5앱) | 지연 상한 (6앱) | 순이득 (GDVFS 5앱) | 판정 |
+| --- | --- | --- | --- | --- | --- |
+| L2S_10 | −1.94, −2.41 / +0.14, −1.50 K | +0.88 ~ +2.61%, 평균 +1.97% | lrt +0.76 ~ +9.94% (2% 안 1앱) | −9.06 ~ +1.09%, 평균 −1.98% | **미달**: 온도는 S0 기준으로 넘지만 지연 상한이 5앱에서 2%를 넘는다 |
+| L2M_10 | −1.46, −1.82 / +0.62, −0.91 K | ⟨G_RANGE_M⟩ | lr +0.52 ~ +2.64% (3앱) | −0.40 ~ +1.13% (3앱) | 미달: bodytrack lr +2.64% |
+| **L2L_10** | −1.45, −1.75 / +0.63, −0.83 K | L2M_10 값 사용 | l −0.26 ~ ⟨L_MAX⟩% (6앱) | ⟨NET_L⟩ | ⟨VERDICT_L⟩ |
+
+- **L2S_10(이번 설계)은 기준에 못 미친다.** 하위 유닛 기준 온도(−1.94 K)와 GDVFS 이득(+1.97%)은 기준을 넘지만, ROB ×3.3과 router 지연을 +1 cycle로 잡으면 6앱 중 5앱이 2%를 넘는다(+2.80 ~ +9.94%). 지연이 cycle 안에 숨으면(배선 계산: ROB 8.2%, mmu 10.2%, router 1.5% of cycle) 비용은 0이고 기준을 넘는다. 둘 중 어느 쪽인지는 회로 timing 없이 정할 수 없다.
+- **가장 가까운 설계는 L2L_10이다**(L2 띠 + mmu 0.45, FPU 0.40, RF 0.15 mm²/tile, 다이 +7.1%). ⟨VERDICT_L_TEXT⟩
+- 팀 block 기준 온도로는 어느 설계도 corr에서 −1.0 K에 닿지 않는다(L2S_10 +0.14, L2L_10 +0.63 K). 하위 유닛 모델이 exu 안 열점을 보여 기준선 자체가 +2.08 K 올라가기 때문이다(7.6절).
 
 출처: 배선 지연 scaling — [Ho/Horowitz 계열 정리, escholarship](https://escholarship.org/content/qt9sf895pj/qt9sf895pj.pdf); loop 근거 — Palacharla, Jouppi, Smith, "Complexity-Effective Superscalar Processors", ISCA 1997.
 
