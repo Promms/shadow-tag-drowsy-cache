@@ -78,9 +78,10 @@
  "dedup_l": {
   "app": "dedup",
   "tag": "l",
-  "kind": "window 1257 records",
-  "records": 1257,
-  "d_pct": 4.8549133204305095
+  "kind": "full",
+  "cycles": 130478729,
+  "cycles_base": 130814522,
+  "d_pct": -0.25669397775271996
  },
  "dedup_lrt": {
   "app": "dedup",
@@ -124,9 +125,9 @@
  "streamcluster_l": {
   "app": "streamcluster",
   "tag": "l",
-  "kind": "window 652 records",
-  "records": 652,
-  "d_pct": 0.6178138152309165
+  "kind": "window 676 records",
+  "records": 676,
+  "d_pct": 0.8426205561873568
  },
  "streamcluster_lrt": {
   "app": "streamcluster",
