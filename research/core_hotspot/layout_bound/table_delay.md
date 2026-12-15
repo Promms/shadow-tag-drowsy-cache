@@ -27,5 +27,5 @@ all = load/store FU latency +1 (lsu, mmu TLB, L2 strip on the load path), iewToC
 | streamcluster_lrt | full | +9.94 |
 | streamcluster_lt | full | +2.25 |
 | swaptions_all | window 440 records | +13.52 |
-| swaptions_lr | window 686 records | +0.56 |
+| swaptions_lr | window 778 records | +0.56 |
 | swaptions_lrt | full | +0.76 |

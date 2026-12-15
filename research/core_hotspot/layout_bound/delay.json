@@ -140,9 +140,9 @@
  "swaptions_lr": {
   "app": "swaptions",
   "tag": "lr",
-  "kind": "window 686 records",
-  "records": 686,
-  "d_pct": 0.5579824868999994
+  "kind": "window 778 records",
+  "records": 778,
+  "d_pct": 0.5595958793159994
  },
  "swaptions_lrt": {
   "app": "swaptions",
