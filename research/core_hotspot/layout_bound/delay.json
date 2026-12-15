@@ -94,9 +94,10 @@
  "freqmine_lr": {
   "app": "freqmine",
   "tag": "lr",
-  "kind": "window 571 records",
-  "records": 571,
-  "d_pct": 1.6247770182492571
+  "kind": "full",
+  "cycles": 58075081,
+  "cycles_base": 57102709,
+  "d_pct": 1.7028474078173872
  },
  "freqmine_lrt": {
   "app": "freqmine",
@@ -139,9 +140,9 @@
  "swaptions_lr": {
   "app": "swaptions",
   "tag": "lr",
-  "kind": "window 565 records",
-  "records": 565,
-  "d_pct": 0.5725885040655854
+  "kind": "window 577 records",
+  "records": 577,
+  "d_pct": 0.5648713997980614
  },
  "swaptions_lrt": {
   "app": "swaptions",
