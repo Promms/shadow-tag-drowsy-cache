@@ -261,10 +261,44 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 - **예측과 실측:** 낮은 동작점 시간의 상대 감소는 gem5 / 에뮬레이션이 swaptions −26 / −23%, blackscholes −39 / −39%, freqmine −29 / −25%, bodytrack −56 / −54%, streamcluster −25 / −28%다. blackscholes·bodytrack은 절대값도 0.1 %p 안에서 맞는다. swaptions·freqmine은 gem5 쪽 절대값이 7 ~ 13 %p 크다. 5절과 c6_gating 설계 B에서 같은 두 앱에서 본 차이와 같다. 에뮬레이션 시작 상태는 15회 반복 뒤에도 0.5 ~ 1.9 K 진동이 남았지만, 상대 감소는 그 영향을 받지 않았다.
 - 모델 차이: online GDVFS는 L2S_10에서 하위 유닛 floorplan을, team에서 block floorplan을 읽는다. 하위 유닛 모델은 같은 전력에서 더 뜨겁게 본다(S0 − team: stock r0.15 +0.78 K). 그러니 이 비교는 L2S_10 쪽에 불리한 쪽이다.
 
-### 7.5 재검토
-REVIEW
+### 7.5 가장 가까운 설계: ROB와 router를 빼고 load 경로만 (`table_safe.md`, `table_gem5_L2M_10.md`)
 
-### 7.6 판정
+L2S_10의 지연 상한은 ROB commit +1(CPU 쪽 앱)과 router +1(메모리·NoC 쪽 앱)이 대부분이다(7.3절). 그래서 같은 +1.0 mm²를 ROB 없이 다시 배분했다(greedy, corr r0.14 base, L2 띠는 그대로).
+
+| 설계 | 배분 (mm²/tile) | dS corr r0.10 / 0.14 / 0.15 | stock r0.14 | WaFFLe corr r0.14 | dT 팀 block corr / stock r0.14 | 지연 상한 |
+| --- | --- | --- | --- | --- | --- | --- |
+| L2S_10 | ROB 0.40, mmu 0.45, RF 0.10, router 0.05 | −1.80 / −1.94 / −2.09 | −2.41 | −1.93 | +0.14 / −1.50 | lrt |
+| L2M_10 | mmu 0.45, FPU 0.30, RF 0.15, router 0.10 | −1.32 / −1.46 / −1.59 | −1.82 | −1.41 | +0.62 / −0.91 | lr |
+| **L2L_10** | mmu 0.45, FPU 0.40, RF 0.15 | −1.33 / −1.45 / −1.58 | −1.75 | −1.40 | +0.63 / −0.83 | l |
+| L2N_10 | FPU 0.45, router 0.30, RF 0.25 | −0.97 / −1.06 / −1.17 | −1.39 | −1.01 | +1.01 / −0.47 | router만 |
+| S0N_10 | FPU 0.65, RF 0.25, router 0.10 (L2 띠 없음) | −0.49 / −0.56 / −0.64 | −0.65 | −0.53 | +1.51 / +0.27 | router만 |
+
+- screening(자기 정상 상태) 값이다. L2S_10은 전체 loop와 0.00 ~ 0.09 K 안으로 맞았다(corr r0.14 둘 다 −1.94, stock r0.14 −2.41 / −2.32 K, `table_safe_full.md`).
+- router 0.10 mm²는 열에 거의 기여하지 않는다(L2M_10 −1.46 vs L2L_10 −1.45 K). 그래서 L2L_10이 같은 열 이득에 지연 상한이 가장 작다(load +1만: mmu ×5.5와 L2 띠가 load 경로).
+- gem5 GDVFS 쌍은 L2M_10으로 돌렸다(L2L_10을 정하기 전에 시작). 두 설계의 열 차이가 0.01 ~ 0.07 K라 GDVFS 이득은 같다고 보고, L2L_10의 순이득은 L2M_10 이득 − load +1로 적었다.
+- 에뮬레이션 예측(낮은 동작점 시간, team → L2M_10): swaptions 49.3 → 39.3, blackscholes 29.5 → 19.3, freqmine 48.8 → 38.1, bodytrack 18.8 → 9.8, streamcluster 42.8 → 32.2%. L2S_10 감소의 85 ~ 90%다.
+
+| 앱 | L2M_10 이득 % (L2S_10) | 회수 % | 낮은 동작점 %: team / L2M_10 (예측) | lr % | L2M_10 순이득 % | l % | L2L_10 순이득 % (추정) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| swaptions | ⟨G_SW⟩ (+1.85) | | | +0.52 | | +0.33 | |
+| blackscholes | ⟨G_BL⟩ (+2.06) | | | – | – | +1.30 | |
+| freqmine | +2.18 (+2.45) | 28 | 61.7 / 45.8 (48.8 / 38.1) | +1.70 | +0.48 | +1.35 | +0.83 |
+| bodytrack | +2.24 (+2.61) | 48 | 19.6 / 10.0 (18.8 / 9.8) | +2.64 | −0.40 | +1.15 | +1.09 |
+| streamcluster | ⟨G_SC⟩ (+0.88) | | | – | – | ⟨SC_L⟩ | |
+| dedup (GDVFS 없음) | – | – | – | – | – | ⟨DE_L⟩ | ⟨DE_NET⟩ |
+
+### 7.6 재검토
+
+- **예측과 실측:** 에뮬레이션의 낮은 동작점 시간 상대 감소는 gem5와 4 %p 안에서 맞는다(L2S_10 5앱, L2M_10 ⟨N_L2M⟩앱). 절대값은 blackscholes·bodytrack이 0.1 %p 안이고, swaptions·freqmine은 gem5가 7 ~ 13 %p 크다. 5절(A10g), c6_gating 설계 B와 같은 앱에서 같은 방향이다.
+- **A10g(5절)와:** 같은 4앱에서 GDVFS 이득은 A10g +1.37 ~ +1.71%, L2S_10 +1.85 ~ +2.61%, L2M_10 ⟨L2M_RANGE4⟩%다. gem5 조건(stock r0.15)의 팀 block 대비 자기 정상 상태 dT는 A10g −1.21, L2S_10 −1.07 K로 A10g가 더 크다. 이득 순서와 다르다. 두 값은 온도를 다르게 읽는다: dT는 하위 유닛 조각 중 가장 뜨거운 조각의 peak이고, online GDVFS는 나눈 블록을 조각 전력 가중 평균으로 읽는다(`layout.install`). 이득 순서의 원인은 확인하지 않았다. 부호는 모두 같다(세 설계 모두 팀 layout보다 GDVFS가 덜 걸린다).
+- **잡음 바닥:** 같은 앱 run 두 개의 cycle 차는 0.00 ~ 0.08%다(c6_gating 4절). GDVFS 이득(+0.88 ~ +2.61%)과 지연 run(+0.33 ~ +9.94%)은 모두 그보다 크다. canneal 창 값(−19 ~ −31%)과 dedup lt 창 값(+13 ~ +30% → 끝까지 +1.16%)은 그 바닥을 크게 넘는 위상 잡음이다. 창 값은 판정에 쓰지 않았다.
+- **지연 몫은 더해지지 않는다:** bodytrack은 l +1.15, lt +2.25, lr +2.64, lrt +2.86%다. router +1은 load만 있을 때 +1.49, ROB까지 있을 때 +0.61 %p다. 그래서 설계마다 그 설계의 묶음을 직접 쟀다(L2S_10 = lrt, L2M_10 = lr, L2L_10 = l).
+- **+1 cycle은 상한이다:** 배선 계산(7.3절)으로는 ROB ×3.3이 cycle의 8.2%, mmu ×5.5가 10.2%, router ×1.35가 1.5%다. 경로에 여유가 있으면 한 cycle도 늘지 않는다. 그 경우 지연 비용은 0이고 L2S_10의 순이득은 GDVFS 이득 그대로(+0.88 ~ +2.61%)다. 회로 수준 timing 없이는 둘 사이 어디인지 정할 수 없다.
+- **온도 기준 두 가지:** 하위 유닛 기준 S0는 팀 block 모델보다 corr에서 +2.08 K, stock에서 +0.93 K 뜨겁다(exu 안 int ALU·IQ·MUL 조각이 1.2 ~ 2.6 W/mm²). 같은 설계의 Δ는 S0 대비로 재야 공정하다. 팀 block 기준 dT는 "팀 모델보다 해상도를 높이면 생기는 상승"까지 포함한 값이다.
+- **CL 비용은 gem5로 잴 수 없었다:** `--alu-slow`가 FUPool 구조 때문에 모든 int ALU +1과 같아졌다(7.2절).
+- **gem5 쌍의 모델 차이:** L2S_10·L2M_10 run은 하위 유닛 floorplan을, team run은 block floorplan을 online 열 모델로 쓴다. 하위 유닛 모델이 같은 전력에서 더 뜨겁게 보므로 이 비교는 새 설계에 불리한 쪽이다.
+
+### 7.7 판정
 VERDICT
 
 출처: 배선 지연 scaling — [Ho/Horowitz 계열 정리, escholarship](https://escholarship.org/content/qt9sf895pj/qt9sf895pj.pdf); loop 근거 — Palacharla, Jouppi, Smith, "Complexity-Effective Superscalar Processors", ISCA 1997.
