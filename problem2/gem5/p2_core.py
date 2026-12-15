@@ -21,7 +21,9 @@ def configure_core(core, rename_width=8, issue_width=8, op_lat_add=None, delay_a
     stay 8). op_lat_add {opClass: cycles} adds to that op class's latency
     (research/core_hotspot/layout_bound wire-delay sensitivity; default none).
     delay_add {BaseO3CPU delay parameter: cycles} adds to those pipeline delays; alu_slow K splits the
-    integer ALU unit into 4-K at the normal latency and K at +1 (layout_bound; defaults change nothing)."""
+    integer ALU unit into 4-K at the normal latency and K at +1 (layout_bound; defaults change nothing).
+    Note: the O3 FUPool uses one latency per op class (the max over its FUs), so any K > 0 gives every
+    IntAlu op +1, the same as op_lat_add {'IntAlu': 1}."""
     op_lat_add = op_lat_add or {}
     for name, value in SPEC['o3'].items():
         setattr(core, name, value)

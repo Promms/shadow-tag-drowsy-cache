@@ -197,7 +197,7 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 
 | 구조 | 내용 | +0 mm² dS | +1.0 mm² dS (S0_10 대비 추가) | 비용 추정 | 판정 |
 | --- | --- | --- | --- | --- | --- |
-| CL | int ALU·IQ를 두 cluster로 나누고 그 사이에 RF·ROB | −0.36 | −2.08 (−0.57) | cluster 사이 bypass +1. ALU 2개만 +1인 근사(`--alu-slow 2`): CL_COST | CL_VERDICT |
+| CL | int ALU·IQ를 두 cluster로 나누고 그 사이에 RF·ROB | −0.36 | −2.08 (−0.57) | cluster 사이 bypass +1. ALU 2개만 +1인 근사(`--alu-slow 2`)를 돌렸지만 gem5 O3 `FUPool`은 op class마다 FU 중 가장 긴 지연 하나를 쓴다(`fu_pool.cc` `maxOpLatencies`). 그래서 이 run은 모든 int ALU +1과 같아졌다(bodytrack +7.91%, 5b절 IntAlu +1과 cycle 수까지 같다). 2개만 느린 경우는 gem5 수정·재빌드 없이는 잴 수 없다 | 넣지 않음 (+1.0 mm²에서 이득은 L2S보다 0.14 K 크지만, cluster 사이 bypass +1의 상한이 +3.0 ~ +7.9%다) |
 | SW | RF·ROB를 반씩 루프 묶음 양옆에 | −0.22 | −1.84 (−0.33) | RF를 두 bank로 나누면 read 배선이 루프 묶음을 가로지른다. gem5 knob으로 재지 못했다(`issueToExecuteDelay`는 모든 dependent chain을 늘려 RF 단계 모델이 아니다, 7.3절) | 넣지 않음 (이득이 L2S보다 작고 비용을 못 잼) |
 | L2S | 사설 L2 절반(0.72 mm²)을 lsu 행과 exu 행 사이의 띠로 | −0.67 | −1.94 (−0.43) | lsu–exu 거리 +0.19 mm(≈15 ps, cycle 333 ps의 4.5%)로 load 경로에 든다. 상한은 load +1 cycle(5b절 +0.3 ~ +1.4%). L2를 두 bank로 두는 것은 사설 L2에서 흔한 구성이다 | **넣음 → L2S_10** |
 
