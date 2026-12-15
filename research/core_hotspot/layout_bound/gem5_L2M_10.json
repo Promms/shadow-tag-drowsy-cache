@@ -96,8 +96,17 @@
    "max_peak_c": 75.10000000000002,
    "emu_low_pct": 42.75436046511628
   },
-  "L2M_10": null,
+  "L2M_10": {
+   "cycles": 94638834,
+   "low_pct": 29.025871172122493,
+   "mean_peak_c": 74.56459345300954,
+   "max_peak_c": 74.82000000000005,
+   "emu_low_pct": 32.23110465116279
+  },
   "delay_pct": null,
-  "delay_kind": null
+  "delay_kind": null,
+  "gain_pct": 0.31434967862831176,
+  "recovery_pct": 3.370362695002702,
+  "net_pct": null
  }
 }
