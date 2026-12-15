@@ -207,7 +207,24 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 - 원인은 `issueToExecuteDelay`로 본다. gem5 O3에서 이것은 issue와 execute 사이를 늘린다. dependent는 실행이 끝나야 깨므로 모든 chain이 한 cycle씩 길어진다(IntAlu +1을 모든 op에 준 것과 비슷하다). bypass가 가리는 RF read 단계의 모델이 아니다. 그래서 이 묶음은 버리고, RF(+0.10 mm², 길이 ×1.07, ≈5 ps)는 배선 지연 계산으로만 다뤘다.
 - **최종 묶음("lrt"):** load/store +1(lsu, mmu, L2 띠), `iewToCommitDelay` +1(ROB), router 지연 2다.
 
-DELAY_TABLE
+시간 증가 %, GDVFS 없이 HF base 대비. 끝난 run은 ROI cycle 전체, "(창)"은 멈춘 run의 고정 cycle 창 값이다.
+
+| 앱 | load +1 (l, 5b절) | load + ROB (lt) | load + router (lr) | load + ROB + router (lrt) | ROB 몫 (lt − l) | router 몫 (lrt − lt) |
+| --- | --- | --- | --- | --- | --- | --- |
+| swaptions | +0.33 | – | ⟨SW_LR⟩ | +0.76 | – | – |
+| blackscholes | +1.30 | +3.36 | – | +3.39 | +2.06 | +0.03 |
+| freqmine | +1.35 | – | ⟨FR_LR⟩ | +2.80 | – | – |
+| bodytrack | +1.15 | +2.25 | ⟨BO_LR⟩ | +2.86 | +1.10 | +0.61 |
+| streamcluster | ⟨SC_L⟩ | +2.25 | – | +9.94 | ⟨SC_ROB⟩ | +7.69 |
+| dedup | ⟨DE_L⟩ | +1.16 | – | +2.88 | ⟨DE_ROB⟩ | +1.72 |
+| canneal | – | – | – | −18.96 (창, 1466 기록) | – | – |
+
+- 몫은 더해진다고 보고 뺀 값이다(같은 앱의 두 run 차이). 확인은 lr run이다: lr ≈ l + router 몫이면 더해진다.
+- **lrt 상한은 6앱 중 swaptions만 2% 안이다.** 나머지는 +2.80 ~ +9.94%다.
+- 가장 큰 몫은 앱에 따라 다르다. CPU 쪽 앱(blackscholes, bodytrack)은 ROB commit +1이 크다(+1.1 ~ +2.1). 메모리·NoC 쪽 앱(streamcluster, dedup)은 router 지연이 크다(+1.7 ~ +7.7).
+- canneal은 "all" 묶음(−30.7%)과 같이 창 값이 크게 음수다. 위상 잡음으로 보고 판정에 쓰지 않았다. canneal은 GDVFS가 걸리지 않는다.
+- 창 값은 끝까지 간 값과 크게 다를 수 있다: streamcluster lrt는 860 기록 창 +5.8%, 끝까지 +9.94%였다. 그래서 판정에는 끝난 run만 썼다.
+- `--alu-slow 2`(CL)는 7.2절에 적었다(모든 int ALU +1과 같아져 +7.91%).
 
 **배선 지연이 cycle의 몇 %인가:** 최적 repeater 배선은 길이당 지연이 거의 일정하다. 0.18 µm에서 약 55 ps/mm, 35 nm에서 약 80 ps/mm다(배선 scaling 문헌(escholarship), 아래 출처). 80 ps/mm와 3 GHz(333 ps)로 보면 다음과 같다.
 

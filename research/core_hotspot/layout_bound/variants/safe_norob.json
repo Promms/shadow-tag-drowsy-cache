@@ -1,1 +1,2 @@
-{"L2M_10": {"struct": "L2S", "add": {"mmu": 0.45, "router": 0.1, "rf": 0.15, "fpu": 0.3}}}
+{"L2M_10": {"struct": "L2S", "add": {"mmu": 0.45, "router": 0.1, "rf": 0.15, "fpu": 0.3}},
+ "L2L_10": {"struct": "L2S", "add": {"mmu": 0.45, "rf": 0.15, "fpu": 0.4}}}
