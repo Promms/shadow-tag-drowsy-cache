@@ -19,10 +19,10 @@ all = load/store FU latency +1 (lsu, mmu TLB, L2 strip on the load path), iewToC
 | canneal_lrt | window 1466 records | -18.96 |
 | dedup_all | window 808 records | +15.82 |
 | dedup_lrt | full | +2.88 |
-| dedup_lt | window 942 records | +15.40 |
+| dedup_lt | window 1010 records | +10.34 |
 | freqmine_lrt | full | +2.80 |
 | streamcluster_all | window 427 records | +27.57 |
 | streamcluster_lrt | full | +9.94 |
-| streamcluster_lt | window 644 records | +1.38 |
+| streamcluster_lt | window 683 records | +1.50 |
 | swaptions_all | window 440 records | +13.52 |
 | swaptions_lrt | full | +0.76 |

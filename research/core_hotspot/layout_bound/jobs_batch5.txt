@@ -1,0 +1,7 @@
+run_L2.sh bodytrack L2M_10
+run_L2.sh freqmine L2M_10
+run_L2.sh swaptions L2M_10
+run_L2.sh blackscholes L2M_10
+run_D.sh bodytrack lr --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1 --router-latency 2
+run_D.sh freqmine lr --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1 --router-latency 2
+run_D.sh swaptions lr --op-lat-add MemRead=1,FloatMemRead=1,MemWrite=1,FloatMemWrite=1 --router-latency 2

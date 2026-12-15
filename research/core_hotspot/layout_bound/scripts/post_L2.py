@@ -1,5 +1,6 @@
 """gem5 GDVFS pairs, team floorplan vs L2S_10 (sub-unit) -> table_gem5_safe.md, gem5_safe.json.
-  python3 post_L2.py <PC1 layout_bound dir> <repo layout_bound dir>
+  python3 post_L2.py <PC1 layout_bound dir> <repo layout_bound dir> [design (L2S_10)] [delay tag (lrt)]
+  (another design writes table_gem5_<design>.md, gem5_<design>.json)
 cycles = ROI ticks / 333 (same work). Low % = core x record share at the low point (gdvfs.json levels).
 gain = 1 - L2S cycles / team cycles (GDVFS run faster on L2S_10). delay = the 'lrt' slowdown of the same app without
 GDVFS (delay.json; window value where the run was stopped). net = gain - delay (first order: the design's extra
@@ -10,6 +11,8 @@ power-share-weighted mean of its pieces (layout.install); the team floorplan rea
 import json, sys
 from pathlib import Path
 P, O = Path(sys.argv[1]), Path(sys.argv[2])
+DES = sys.argv[3] if len(sys.argv) > 3 else 'L2S_10'; DT = sys.argv[4] if len(sys.argv) > 4 else 'lrt'
+SUF = 'safe' if DES == 'L2S_10' else DES
 HF = P.parent / 'rconv_sweep/stage'
 APPS = ['swaptions', 'blackscholes', 'freqmine', 'bodytrack', 'streamcluster']
 delay = json.load(open(O / 'delay.json')) if (O / 'delay.json').exists() else {}
@@ -31,23 +34,23 @@ def run(a, l):
 
 R = {}
 for a in APPS:
-    x = {'cycles_hf_base': cyc(HF / f'{a}_base/phases.json'), 'team': run(a, 'team'), 'L2S_10': run(a, 'L2S_10')}
-    d = delay.get(f'{a}_lrt'); x['delay_pct'] = d['d_pct'] if d else None; x['delay_kind'] = d['kind'] if d else None
-    if x['team'] and x['L2S_10']:
-        t, v = x['team']['cycles'], x['L2S_10']['cycles']
+    x = {'cycles_hf_base': cyc(HF / f'{a}_base/phases.json'), 'team': run(a, 'team'), DES: run(a, DES)}
+    d = delay.get(f'{a}_{DT}'); x['delay_pct'] = d['d_pct'] if d else None; x['delay_kind'] = d['kind'] if d else None
+    if x['team'] and x[DES]:
+        t, v = x['team']['cycles'], x[DES]['cycles']
         x['gain_pct'] = 100 * (1 - v / t)
         loss = t - x['cycles_hf_base']
         x['recovery_pct'] = 100 * (t - v) / loss if loss > 0.005 * x['cycles_hf_base'] else None
         x['net_pct'] = x['gain_pct'] - x['delay_pct'] if x['delay_pct'] is not None else None
     R[a] = x
-json.dump(R, open(O / 'gem5_safe.json', 'w'), indent=1)
-L = ['# gem5 GDVFS 쌍: team floorplan vs L2S_10', '', __doc__.split('\n', 2)[2].strip(), '',
-     '| 앱 | cycles vs HF base %: team / L2S_10 | 이득 % | 회수 % | 지연 비용 % (lrt) | 순이득 % | 낮은 동작점 %: team / L2S_10 (예측) | peak 시간 평균 °C: team / L2S_10 |',
+json.dump(R, open(O / f'gem5_{SUF}.json', 'w'), indent=1)
+L = [f'# gem5 GDVFS 쌍: team floorplan vs {DES}', '', __doc__.split('\n', 3)[3].strip(), '',
+     '| 앱 | cycles vs HF base %: team / ' + DES + ' | 이득 % | 회수 % | 지연 비용 % (' + DT + ') | 순이득 % | 낮은 동작점 %: team / ' + DES + ' (예측) | peak 시간 평균 °C: team / ' + DES + ' |',
      '| --- | --- | --- | --- | --- | --- | --- | --- |']
 f = lambda v, s='+.2f': '–' if v is None else format(v, s)
 ok = []
 for a, x in R.items():
-    t, v = x['team'], x['L2S_10']
+    t, v = x['team'], x[DES]
     if not (t and v):
         L.append(f'| {a} | 진행 중 | | | {f(x["delay_pct"])} | | | |'); continue
     ok.append(x)
@@ -59,4 +62,4 @@ if ok:
         v = [x[k] for x in ok if x[k] is not None]
         return f'{sum(v) / len(v):+.2f} ({len(v)}앱)' if v else '–'
     L.append(f"| 평균 | | {m('gain_pct')} | | {m('delay_pct')} | {m('net_pct')} | | |")
-(O / 'table_gem5_safe.md').write_text('\n'.join(L) + '\n', encoding='utf8'); print('\n'.join(L))
+(O / f'table_gem5_{SUF}.md').write_text('\n'.join(L) + '\n', encoding='utf8'); print('\n'.join(L))

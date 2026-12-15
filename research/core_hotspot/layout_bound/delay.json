@@ -78,9 +78,9 @@
  "dedup_lt": {
   "app": "dedup",
   "tag": "lt",
-  "kind": "window 942 records",
-  "records": 942,
-  "d_pct": 15.39661778376269
+  "kind": "window 1010 records",
+  "records": 1010,
+  "d_pct": 10.344655170942962
  },
  "freqmine_lrt": {
   "app": "freqmine",
@@ -108,9 +108,9 @@
  "streamcluster_lt": {
   "app": "streamcluster",
   "tag": "lt",
-  "kind": "window 644 records",
-  "records": 644,
-  "d_pct": 1.3828326546882375
+  "kind": "window 683 records",
+  "records": 683,
+  "d_pct": 1.4981572959383627
  },
  "swaptions_all": {
   "app": "swaptions",
