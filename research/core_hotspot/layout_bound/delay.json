@@ -75,6 +75,13 @@
   "records": 808,
   "d_pct": 15.815140760677027
  },
+ "dedup_l": {
+  "app": "dedup",
+  "tag": "l",
+  "kind": "window 1257 records",
+  "records": 1257,
+  "d_pct": 4.8549133204305095
+ },
  "dedup_lrt": {
   "app": "dedup",
   "tag": "lrt",
@@ -113,6 +120,13 @@
   "kind": "window 427 records",
   "records": 427,
   "d_pct": 27.574565716118716
+ },
+ "streamcluster_l": {
+  "app": "streamcluster",
+  "tag": "l",
+  "kind": "window 652 records",
+  "records": 652,
+  "d_pct": 0.6178138152309165
  },
  "streamcluster_lrt": {
   "app": "streamcluster",

@@ -8,9 +8,18 @@
    "max_peak_c": 74.92000000000002,
    "emu_low_pct": 49.30555555555556
   },
-  "L2M_10": null,
+  "L2M_10": {
+   "cycles": 86464172,
+   "low_pct": 48.26589595375722,
+   "mean_peak_c": 74.68233526011562,
+   "max_peak_c": 74.85000000000002,
+   "emu_low_pct": 39.30860805860806
+  },
   "delay_pct": 0.518135922803098,
-  "delay_kind": "full"
+  "delay_kind": "full",
+  "gain_pct": 1.6459281843347107,
+  "recovery_pct": 24.22736607340941,
+  "net_pct": 1.1277922615316127
  },
  "blackscholes": {
   "cycles_hf_base": 114682424,
