@@ -161,7 +161,7 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 | GDVFS gem5, 팀 layout 대비 | 5앱 모두 빠르다: +0.88 ~ +2.61%, 평균 +1.97%. GDVFS 손실 회수 9 ~ 56% |
 | 지연 상한(lrt: load/store +1, ROB commit +1, router 2) | GDVFS 5앱 +0.76 ~ +9.94%, 평균 +3.95%. dedup +2.88%. 2% 안은 swaptions뿐 |
 | 순이득(이득 − 지연 상한) | −9.06 ~ +1.09%, 5앱 평균 −1.98% (+1% 이상은 swaptions뿐) |
-| 판정 | **L2S_10 미달**: 지연 상한이 6앱 중 5앱에서 2%를 넘는다. 가장 가까운 설계 L2L_10(ROB·router 없이 load 경로만)은 하위 유닛 기준 온도 −1.45 K, 지연 상한 ≤ 1.35%로 기준을 채우지만, 팀 block 기준 온도(stock −0.83 K)와 GDVFS 순이득(평균 +0.60%)으로는 못 미친다(7.5, 7.7절) |
+| 판정 | **L2S_10 미달**: 지연 상한이 6앱 중 5앱에서 2%를 넘는다. 가장 가까운 설계 L2L_10(ROB·router 없이 load 경로만)은 하위 유닛 기준 온도 −1.45 K, 지연 상한 ≤ 1.35%로 기준을 채우지만, 팀 block 기준 온도(stock −0.83 K)와 GDVFS 순이득(L2L_10 gem5 실측, 5앱 평균 +0.45%)으로는 못 미친다(7.5, 7.7절) |
 
 ### 7.1 설계 규칙과 근거 (`scripts/safe.py`, `table_safe.md`, `safe_summary.json`)
 
@@ -261,7 +261,7 @@ owner 연구 노트(팀 보고서 문장 아님). HF 팀 run(8앱, 22 nm, base/W
 - **예측과 실측:** 낮은 동작점 시간의 상대 감소는 gem5 / 에뮬레이션이 swaptions −26 / −23%, blackscholes −39 / −39%, freqmine −29 / −25%, bodytrack −56 / −54%, streamcluster −25 / −28%다. blackscholes·bodytrack은 절대값도 0.1 %p 안에서 맞는다. swaptions·freqmine은 gem5 쪽 절대값이 7 ~ 13 %p 크다. 5절과 c6_gating 설계 B에서 같은 두 앱에서 본 차이와 같다. 에뮬레이션 시작 상태는 15회 반복 뒤에도 0.5 ~ 1.9 K 진동이 남았지만, 상대 감소는 그 영향을 받지 않았다.
 - 모델 차이: online GDVFS는 L2S_10에서 하위 유닛 floorplan을, team에서 block floorplan을 읽는다. 하위 유닛 모델은 같은 전력에서 더 뜨겁게 본다(S0 − team: stock r0.15 +0.78 K). 그러니 이 비교는 L2S_10 쪽에 불리한 쪽이다.
 
-### 7.5 가장 가까운 설계: ROB와 router를 빼고 load 경로만 (`table_safe.md`, `table_gem5_L2M_10.md`)
+### 7.5 가장 가까운 설계: ROB와 router를 빼고 load 경로만 (`table_safe.md`, `table_gem5_L2L_10.md`, `table_gem5_L2M_10.md`)
 
 L2S_10의 지연 상한은 ROB commit +1(CPU 쪽 앱)과 router +1(메모리·NoC 쪽 앱)이 대부분이다(7.3절). 그래서 같은 +1.0 mm²를 ROB 없이 다시 배분했다(greedy, corr r0.14 base, L2 띠는 그대로).
 
@@ -275,28 +275,34 @@ L2S_10의 지연 상한은 ROB commit +1(CPU 쪽 앱)과 router +1(메모리·No
 
 - screening(자기 정상 상태) 값이다. L2S_10은 전체 loop와 0.00 ~ 0.09 K 안으로 맞았다(corr r0.14 둘 다 −1.94, stock r0.14 −2.41 / −2.32 K, `table_safe_full.md`).
 - router 0.10 mm²는 열에 거의 기여하지 않는다(L2M_10 −1.46 vs L2L_10 −1.45 K). 그래서 L2L_10이 같은 열 이득에 지연 상한이 가장 작다(load +1만: mmu ×5.5와 L2 띠가 load 경로).
-- gem5 GDVFS 쌍은 L2M_10으로 돌렸다(L2L_10을 정하기 전에 시작). 두 설계의 열 차이가 0.01 ~ 0.07 K라 GDVFS 이득은 같다고 보고, L2L_10의 순이득은 L2M_10 이득 − load +1로 적었다.
-- 에뮬레이션 예측(낮은 동작점 시간, team → L2M_10): swaptions 49.3 → 39.3, blackscholes 29.5 → 19.3, freqmine 48.8 → 38.1, bodytrack 18.8 → 9.8, streamcluster 42.8 → 32.2%. L2S_10 감소의 85 ~ 90%다.
+- gem5 GDVFS 쌍은 L2M_10(L2L_10을 정하기 전에 시작)과 L2L_10 둘 다 돌렸다. 조건은 7.4절과 같다(LP=1, GDVFS 74.5 °C, r_convec 0.15 stock, `--layout`, 앱별 spec `layouts/gen/L2L_10_<app>_stock.json`). L2L_10 시작 상태는 그 floorplan의 GDVFS 에뮬레이션 15회의 마지막 상태다(`run_L2_emu.sh`, `jobs_batch8.txt`). team 쪽은 7.4절 run을 다시 썼다. L2L_10 5 run 모두 rc=0이다.
+- 에뮬레이션 예측(낮은 동작점 시간, team → L2M_10 / L2L_10): swaptions 49.3 → 39.3 / 39.5, blackscholes 29.5 → 19.3 / 19.5, freqmine 48.8 → 38.1 / 38.3, bodytrack 18.8 → 9.8 / 9.9, streamcluster 42.8 → 32.2 / 32.6%.
+- 순이득 = GDVFS 이득 − 그 설계의 지연 상한(L2M_10 = lr, L2L_10 = l). l은 swaptions·blackscholes·freqmine·bodytrack이 5b절 `wire.json` ld1, streamcluster·dedup이 7.3절 `delay.json` l이다.
 
-| 앱 | L2M_10 이득 % (L2S_10) | 회수 % | 낮은 동작점 %: team / L2M_10 (예측) | lr % | L2M_10 순이득 % | l % | L2L_10 순이득 % (추정) |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| swaptions | +1.65 (+1.85) | 24 | 62.8 / 48.3 (49.3 / 39.3) | +0.52 | +1.13 | +0.33 | +1.32 |
-| blackscholes | +1.67 (+2.06) | 19 | 29.5 / 19.3 (29.5 / 19.3) | – | – | +1.30 | +0.37 |
-| freqmine | +2.18 (+2.45) | 28 | 61.7 / 45.8 (48.8 / 38.1) | +1.70 | +0.48 | +1.35 | +0.83 |
-| bodytrack | +2.24 (+2.61) | 48 | 19.6 / 10.0 (18.8 / 9.8) | +2.64 | −0.40 | +1.15 | +1.09 |
-| streamcluster | +0.31 (+0.88) | 3 | 37.3 / 29.0 (42.8 / 32.2) | – | – | +0.91 | −0.60 |
-| dedup (GDVFS 없음) | – | – | – | – | – | −0.26 | +0.26 (GDVFS 없음, 지연 비용 −0.26) |
+| 앱 | L2L_10 이득 % | 회수 % | 낮은 동작점 %: team / L2L_10 (예측) | l % | L2L_10 순이득 % | L2M_10 이득 % (회수 %) | lr % | L2M_10 순이득 % | 이전 L2L_10 순이득 추정 % (L2M_10 이득 − l) | 실측 − 추정 %p |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| swaptions | +1.61 | 24 | 62.8 / 48.4 (49.3 / 39.5) | +0.33 | +1.28 | +1.65 (24) | +0.52 | +1.13 | +1.32 | −0.04 |
+| blackscholes | +1.42 | 16 | 29.5 / 19.5 (29.5 / 19.5) | +1.30 | +0.12 | +1.67 (19) | – | – | +0.37 | −0.25 |
+| freqmine | +2.15 | 27 | 61.7 / 46.1 (48.8 / 38.3) | +1.35 | +0.80 | +2.18 (28) | +1.70 | +0.48 | +0.83 | −0.03 |
+| bodytrack | +2.34 | 50 | 19.6 / 10.1 (18.8 / 9.9) | +1.15 | +1.19 | +2.24 (48) | +2.64 | −0.40 | +1.09 | +0.10 |
+| streamcluster | −0.22 | −2 | 37.3 / 29.5 (42.8 / 32.6) | +0.91 | −1.13 | +0.31 (3) | – | – | −0.60 | −0.53 |
+| 평균 (5앱) | +1.46 | | | +1.00 | +0.45 | +1.61 | | | +0.60 | −0.15 |
+| dedup (GDVFS 없음) | – | – | – | −0.26 | +0.26 (지연 비용 −0.26) | – | – | – | – | – |
+
+- **L2L_10 실측 GDVFS 이득은 +1.46%(5앱 평균), L2M_10 값으로 추정했던 +1.61%보다 0.15 %p 작다.** 4앱(swaptions, blackscholes, freqmine, bodytrack)은 +1.42 ~ +2.34%로 L2M_10과 −0.26 ~ +0.10 %p 차이다. streamcluster는 −0.22%로 team보다 느리다(L2M_10 +0.31%). 낮은 동작점 시간은 37.3 → 29.5%로 줄었는데 cycle은 늘었다. 원인은 확인하지 않았다. 차이 0.53 %p는 잡음 바닥(0.00 ~ 0.08%)의 6배 이상이다.
+- peak 시간 평균 온도는 team과 L2L_10이 0.07 K 안이다(GDVFS가 74.5 °C에 잡는다).
+- 순이득은 5앱 평균 +0.45%(추정 +0.60%)다. +1% 이상은 swaptions(+1.28)와 bodytrack(+1.19%) 두 앱이다.
 
 ### 7.6 재검토
 
-- **예측과 실측:** 에뮬레이션의 낮은 동작점 시간 상대 감소는 gem5와 4 %p 안에서 맞는다(L2S_10 5앱, L2M_10 5앱). 절대값은 blackscholes·bodytrack이 0.1 %p 안이고, swaptions·freqmine은 gem5가 7 ~ 13 %p 크다. 5절(A10g), c6_gating 설계 B와 같은 앱에서 같은 방향이다.
-- **A10g(5절)와:** 같은 4앱에서 GDVFS 이득은 A10g +1.37 ~ +1.71%, L2S_10 +1.85 ~ +2.61%, L2M_10 +1.65 ~ +2.24 (평균 +1.93)%다. gem5 조건(stock r0.15)의 팀 block 대비 자기 정상 상태 dT는 A10g −1.21, L2S_10 −1.07 K로 A10g가 더 크다. 이득 순서와 다르다. 두 값은 온도를 다르게 읽는다: dT는 하위 유닛 조각 중 가장 뜨거운 조각의 peak이고, online GDVFS는 나눈 블록을 조각 전력 가중 평균으로 읽는다(`layout.install`). 이득 순서의 원인은 확인하지 않았다. 부호는 모두 같다(세 설계 모두 팀 layout보다 GDVFS가 덜 걸린다).
-- **잡음 바닥:** 같은 앱 run 두 개의 cycle 차는 0.00 ~ 0.08%다(c6_gating 4절). GDVFS 이득(L2S_10 +0.88 ~ +2.61%, L2M_10 +0.31 ~ +2.24%)과 지연 run(절대값 +0.26 ~ +9.94%)은 모두 그보다 크다(가장 작은 L2M_10 streamcluster +0.31%도 4배). dedup l −0.26%는 load +1에서 오히려 빨라진 값이고 바닥의 3배다. canneal 창 값(−19 ~ −31%)과 dedup lt 창 값(+13 ~ +30% → 끝까지 +1.16%)은 그 바닥을 크게 넘는 위상 잡음이다. 창 값은 판정에 쓰지 않았다.
+- **예측과 실측:** 에뮬레이션의 낮은 동작점 시간 상대 감소는 gem5와 4 %p 안에서 맞는다(L2S_10 5앱, L2M_10 5앱, L2L_10 5앱: gem5 / 에뮬레이션 −23 / −20, −34 / −34, −25 / −22, −48 / −48, −21 / −24%). 절대값은 blackscholes·bodytrack이 0.1 %p 안이고, swaptions·freqmine은 gem5가 7 ~ 13 %p 크다. 5절(A10g), c6_gating 설계 B와 같은 앱에서 같은 방향이다.
+- **A10g(5절)와:** 같은 4앱에서 GDVFS 이득은 A10g +1.37 ~ +1.71%, L2S_10 +1.85 ~ +2.61%, L2M_10 +1.65 ~ +2.24 (평균 +1.93)%, L2L_10 +1.42 ~ +2.34 (평균 +1.88)%다. gem5 조건(stock r0.15)의 팀 block 대비 자기 정상 상태 dT는 A10g −1.21, L2S_10 −1.07 K로 A10g가 더 크다. 이득 순서와 다르다. 두 값은 온도를 다르게 읽는다: dT는 하위 유닛 조각 중 가장 뜨거운 조각의 peak이고, online GDVFS는 나눈 블록을 조각 전력 가중 평균으로 읽는다(`layout.install`). 이득 순서의 원인은 확인하지 않았다. 부호는 모두 같다(세 설계 모두 팀 layout보다 GDVFS가 덜 걸린다).
+- **잡음 바닥:** 같은 앱 run 두 개의 cycle 차는 0.00 ~ 0.08%다(c6_gating 4절). GDVFS 이득(L2S_10 +0.88 ~ +2.61%, L2M_10 +0.31 ~ +2.24%, L2L_10 −0.22 ~ +2.34%)과 지연 run(절대값 +0.26 ~ +9.94%)은 모두 그보다 크다(절대값이 가장 작은 L2L_10 streamcluster −0.22%도 3배). dedup l −0.26%는 load +1에서 오히려 빨라진 값이고 바닥의 3배다. canneal 창 값(−19 ~ −31%)과 dedup lt 창 값(+13 ~ +30% → 끝까지 +1.16%)은 그 바닥을 크게 넘는 위상 잡음이다. 창 값은 판정에 쓰지 않았다.
 - **지연 몫은 더해지지 않는다:** bodytrack은 l +1.15, lt +2.25, lr +2.64, lrt +2.86%다. router +1은 load만 있을 때 +1.49, ROB까지 있을 때 +0.61 %p다. 그래서 설계마다 그 설계의 묶음을 직접 쟀다(L2S_10 = lrt, L2M_10 = lr, L2L_10 = l).
 - **+1 cycle은 상한이다:** 배선 계산(7.3절)으로는 ROB ×3.3이 cycle의 8.2%, mmu ×5.5가 10.2%, router ×1.35가 1.5%다. 경로에 여유가 있으면 한 cycle도 늘지 않는다. 그 경우 지연 비용은 0이고 L2S_10의 순이득은 GDVFS 이득 그대로(+0.88 ~ +2.61%)다. 회로 수준 timing 없이는 둘 사이 어디인지 정할 수 없다.
 - **온도 기준 두 가지:** 하위 유닛 기준 S0는 팀 block 모델보다 corr에서 +2.08 K, stock에서 +0.93 K 뜨겁다(exu 안 int ALU·IQ·MUL 조각이 1.2 ~ 2.6 W/mm²). 같은 설계의 Δ는 S0 대비로 재야 공정하다. 팀 block 기준 dT는 "팀 모델보다 해상도를 높이면 생기는 상승"까지 포함한 값이다.
 - **CL 비용은 gem5로 잴 수 없었다:** `--alu-slow`가 FUPool 구조 때문에 모든 int ALU +1과 같아졌다(7.2절).
-- **gem5 쌍의 모델 차이:** L2S_10·L2M_10 run은 하위 유닛 floorplan을, team run은 block floorplan을 online 열 모델로 쓴다. 하위 유닛 모델이 같은 전력에서 더 뜨겁게 보므로 이 비교는 새 설계에 불리한 쪽이다.
+- **gem5 쌍의 모델 차이:** L2S_10·L2M_10·L2L_10 run은 하위 유닛 floorplan을, team run은 block floorplan을 online 열 모델로 쓴다. 하위 유닛 모델이 같은 전력에서 더 뜨겁게 보므로 이 비교는 새 설계에 불리한 쪽이다.
 
 ### 7.7 판정
 
@@ -306,19 +312,19 @@ L2S_10의 지연 상한은 ROB commit +1(CPU 쪽 앱)과 router +1(메모리·No
 | --- | --- | --- | --- | --- | --- |
 | L2S_10 | −1.94, −2.32 / +0.14, −1.39 K (전체 loop) | +0.88 ~ +2.61%, 평균 +1.97% | lrt +0.76 ~ +9.94% (2% 안 1앱) | −9.06 ~ +1.09%, 평균 −1.98% | **미달**: 온도는 S0 기준으로 넘지만 지연 상한이 5앱에서 2%를 넘는다 |
 | L2M_10 | −1.46, −1.82 / +0.62, −0.91 K (screening) | +0.31 ~ +2.24%, 평균 +1.61% | lr +0.52 ~ +2.64% (3앱) | −0.40 ~ +1.13% (3앱) | 미달: bodytrack lr +2.64% |
-| **L2L_10** | −1.45, −1.75 / +0.63, −0.83 K (screening) | L2M_10 값 사용 | l −0.26 ~ +1.35% (6앱) | −0.60 ~ +1.32%, 평균 +0.60% (추정, L2M_10 이득 − l) | **하위 유닛 기준 충족, 팀 block 기준 미달**: 온도 −1.45 K, 지연 상한 ≤ 1.35%. 팀 block 기준이면 stock −0.83 K(0.17 K 부족), 순이득 평균 +0.60%(0.40 %p 부족) |
+| **L2L_10** | −1.45, −1.75 / +0.63, −0.83 K (screening) | −0.22 ~ +2.34%, 평균 +1.46% (gem5 실측) | l −0.26 ~ +1.35% (6앱) | −1.13 ~ +1.28%, 평균 +0.45% | **하위 유닛 기준 충족, 팀 block 기준 미달**: 온도 −1.45 K, 지연 상한 ≤ 1.35%. 팀 block 기준이면 stock −0.83 K(0.17 K 부족), 순이득 평균 +0.45%(0.55 %p 부족) |
 
 - **L2S_10(이번 설계)은 기준에 못 미친다.** 하위 유닛 기준 온도(−1.94 K)와 GDVFS 이득(+1.97%)은 기준을 넘지만, ROB ×3.3과 router 지연을 +1 cycle로 잡으면 6앱 중 5앱이 2%를 넘는다(+2.80 ~ +9.94%). 지연이 cycle 안에 숨으면(배선 계산: ROB 8.2%, mmu 10.2%, router 1.5% of cycle) 비용은 0이고 기준을 넘는다. 둘 중 어느 쪽인지는 회로 timing 없이 정할 수 없다.
-- **가장 가까운 설계는 L2L_10이다**(L2 띠 + mmu 0.45, FPU 0.40, RF 0.15 mm²/tile, 다이 +7.1%). 하위 유닛 기준 온도는 −1.45 K(corr r0.14; r0.10 −1.33, r0.15 −1.58, stock −1.75, WaFFLe 위 −1.40 K)로 −1.0 K를 넘고, 지연 상한은 load +1만이라 6앱 모두 2% 안(−0.26 ~ +1.35%)이다. 그래서 "온도 −1.0 K 이상 그리고 성능 비용 2% 이하"는 하위 유닛 기준에서 충족한다. 팀 block 기준 온도로는 corr +0.63 K, stock −0.83 K로 −1.0 K에 0.17 K 모자란다. GDVFS 순이득은 5앱 평균 +0.60%(swaptions +1.32, bodytrack +1.09, freqmine +0.83, blackscholes +0.37, streamcluster −0.60%)로 +1%에 0.40 %p 모자란다. GDVFS 이득은 L2L_10이 아니라 L2M_10(router +0.10 mm² 더, 열 차 0.01 ~ 0.07 K)의 gem5 값이다. 다이 면적 +7.1%는 성능 비용에 넣지 않았다.
+- **가장 가까운 설계는 L2L_10이다**(L2 띠 + mmu 0.45, FPU 0.40, RF 0.15 mm²/tile, 다이 +7.1%). 하위 유닛 기준 온도는 −1.45 K(corr r0.14; r0.10 −1.33, r0.15 −1.58, stock −1.75, WaFFLe 위 −1.40 K)로 −1.0 K를 넘고, 지연 상한은 load +1만이라 6앱 모두 2% 안(−0.26 ~ +1.35%)이다. 그래서 "온도 −1.0 K 이상 그리고 성능 비용 2% 이하"는 하위 유닛 기준에서 충족한다. 팀 block 기준 온도로는 corr +0.63 K, stock −0.83 K로 −1.0 K에 0.17 K 모자란다. GDVFS 이득은 L2L_10 gem5 실측으로 5앱 평균 +1.46%(−0.22 ~ +2.34%)이고, 순이득은 5앱 평균 +0.45%(swaptions +1.28, bodytrack +1.19, freqmine +0.80, blackscholes +0.12, streamcluster −1.13%)로 +1%에 0.55 %p 모자란다. L2M_10 이득으로 추정했던 +0.60%보다 0.15 %p 작고, 차이의 대부분은 streamcluster(−0.53 %p)와 blackscholes(−0.25 %p)다. 다이 면적 +7.1%는 성능 비용에 넣지 않았다.
 - 팀 block 기준 온도로는 어느 설계도 corr에서 −1.0 K에 닿지 않는다(L2S_10 +0.14, L2L_10 +0.63 K). 하위 유닛 모델이 exu 안 열점을 보여 기준선 자체가 +2.08 K 올라가기 때문이다(7.6절).
 
 출처: 배선 지연 scaling — [Ho/Horowitz 계열 정리, escholarship](https://escholarship.org/content/qt9sf895pj/qt9sf895pj.pdf); loop 근거 — Palacharla, Jouppi, Smith, "Complexity-Effective Superscalar Processors", ISCA 1997.
 
 ## 파일
-- 표: `table_full.md`(전체 loop 요약), `table_full_apps.md`(앱별, 열점 이동), `table_screen_area.md`, `table_screen_layout.md`, `table_search.md`, `table_perm_ways.md`, `table_emu_gdvfs.md`, `table_gem5.md`, `table_wire.md`, `table_neigh_*.md`, `table_subblock.md`, `table_subsearch.md`; 7절: `table_safe.md`(screening, 설계 전부), `table_safe_full.md`(L2S_10 전체 loop), `table_delay.md`(지연 run), `table_gem5_safe.md`(L2S_10 GDVFS 쌍), `table_gem5_L2M_10.md`(L2M_10 GDVFS 쌍)
-- 요약 json: `subblock.json`(하위 블록 확인), `sub_grow_corr.json`·`subrobust.json`(하위 블록 탐색·민감도), `summary.json`(전체 loop run별·평균), `screen_summary.json`(screening 평균·앱별, 탐색 경로, 배치, bank); 7절: `safe_summary.json`, `safe_full.json`, `delay.json`, `gem5_safe.json`, `gem5_L2M_10.json`, `safe_nodelay_search.json`·`safe_norob_search.json`·`safe_load_search.json`(제한 greedy 경로)
+- 표: `table_full.md`(전체 loop 요약), `table_full_apps.md`(앱별, 열점 이동), `table_screen_area.md`, `table_screen_layout.md`, `table_search.md`, `table_perm_ways.md`, `table_emu_gdvfs.md`, `table_gem5.md`, `table_wire.md`, `table_neigh_*.md`, `table_subblock.md`, `table_subsearch.md`; 7절: `table_safe.md`(screening, 설계 전부), `table_safe_full.md`(L2S_10 전체 loop), `table_delay.md`(지연 run), `table_gem5_safe.md`(L2S_10 GDVFS 쌍), `table_gem5_L2M_10.md`(L2M_10 GDVFS 쌍), `table_gem5_L2L_10.md`(L2L_10 GDVFS 쌍)
+- 요약 json: `subblock.json`(하위 블록 확인), `sub_grow_corr.json`·`subrobust.json`(하위 블록 탐색·민감도), `summary.json`(전체 loop run별·평균), `screen_summary.json`(screening 평균·앱별, 탐색 경로, 배치, bank); 7절: `safe_summary.json`, `safe_full.json`, `delay.json`, `gem5_safe.json`, `gem5_L2M_10.json`, `gem5_L2L_10.json`, `safe_nodelay_search.json`·`safe_norob_search.json`·`safe_load_search.json`(제한 greedy 경로)
 - `layouts/*.json`(spec), `flp/*.flp`, `variants/*.json`(screening 변형 목록; 7절 `safe_designs.json`, `safe_nodelay.json`, `safe_norob.json`), `layouts/gen/<design>_<app>_<bl>.json`(앱별 하위 유닛 spec), `jobs_*.txt`
-- `scripts/`: `layout.py`, `lin.py`, `screen.py`, `summ_screen.py`, `search_layout.py`, `perm_bound.py`, `neigh_table.py`, `bound_layout.py`, `runs.sh`, `launch.sh`, `make_tables.py`, `make_screen_tables.py`, `emu_layout.py`, `subblock.py`, `subsearch.py`, `subrobust.py`, `run_L.sh`, `queue_L.sh`, `post_L.py`, `run_W.sh`, `queue_W.sh`, `post_W.py`; 7절: `safe.py`, `summ_safe.py`, `gen_safe_specs.py`, `make_safe_full.py`, `run_L2.sh`, `run_L2_after_emu.sh`, `run_D.sh`, `post_D.py`, `post_L2.py`(design·지연 tag 인자), `queue_any.sh`, `fill_any.sh`(gem5.opt 수 기준 slot 채우기)
+- `scripts/`: `layout.py`, `lin.py`, `screen.py`, `summ_screen.py`, `search_layout.py`, `perm_bound.py`, `neigh_table.py`, `bound_layout.py`, `runs.sh`, `launch.sh`, `make_tables.py`, `make_screen_tables.py`, `emu_layout.py`, `subblock.py`, `subsearch.py`, `subrobust.py`, `run_L.sh`, `queue_L.sh`, `post_L.py`, `run_W.sh`, `queue_W.sh`, `post_W.py`; 7절: `safe.py`, `summ_safe.py`, `gen_safe_specs.py`, `make_safe_full.py`, `run_L2.sh`, `run_L2_after_emu.sh`, `run_L2_emu.sh`(에뮬레이션 시작 상태 → GDVFS run), `run_D.sh`, `post_D.py`, `post_L2.py`(design·지연 tag 인자), `queue_any.sh`, `fill_any.sh`(gem5.opt 수 기준 slot 채우기)
 - 팀 코드 변경(이 브랜치만, 옵션을 안 주면 동작 같음): `problem2/gem5/p2_fs.py --layout`, `--op-lat-add`(`p2_core.configure_core(op_lat_add=)`), `--o3-delay`, `--alu-slow`(FUPool 구조상 모든 IntAlu +1과 같음, docstring에 적음), `--router-latency`
 
 PC1 원본(커밋 안 함, `~/projects/swe3021-toolchain/p2check/layout_bound/`):
@@ -333,7 +339,7 @@ PC1 원본(커밋 안 함, `~/projects/swe3021-toolchain/p2check/layout_bound/`)
 | `runs_L/`, `runs_W/`, `runs_D/` | gem5 run (GDVFS 쌍, 배선 지연, 7절 지연 묶음) |
 | `safe/` | 7절 screening 원본(`eval*.jsonl`, `search_*.json`) |
 | `killed_20261214/` | PC 재시작으로 멈춘 run 5개(쓰지 않음) |
-| `repoX/`, `repoY/` | 7절 지연 run(4e397f9)·GDVFS 쌍(bc9648e + L2M_10 spec) 사본 |
+| `repoX/`, `repoY/` | 7절 지연 run(4e397f9)·GDVFS 쌍(bc9648e + L2M_10·L2L_10 spec) 사본 |
 | `repoW/` | 배선 지연 run이 쓰는 사본(67b19bd) |
 | `repo/` | gem5 run이 쓰는 이 브랜치 사본(82d2e40 + layouts) |
 | `runs.log` | 전체 loop 기록 |

@@ -8,9 +8,18 @@
    "max_peak_c": 74.92000000000002,
    "emu_low_pct": 49.30555555555556
   },
-  "L2L_10": null,
+  "L2L_10": {
+   "cycles": 86499546,
+   "low_pct": 48.38150289017341,
+   "mean_peak_c": 74.68231213872835,
+   "max_peak_c": 74.85000000000002,
+   "emu_low_pct": 39.46886446886447
+  },
   "delay_pct": 0.3258788569717952,
-  "delay_kind": "full"
+  "delay_kind": "full",
+  "gain_pct": 1.6056898190565772,
+  "recovery_pct": 23.635074371336792,
+  "net_pct": 1.279810962084782
  },
  "blackscholes": {
   "cycles_hf_base": 114682424,
@@ -21,9 +30,18 @@
    "max_peak_c": 74.69,
    "emu_low_pct": 29.49389179755672
   },
-  "L2L_10": null,
+  "L2L_10": {
+   "cycles": 123713854,
+   "low_pct": 19.522415185783522,
+   "mean_peak_c": 74.61677705977385,
+   "max_peak_c": 74.72000000000003,
+   "emu_low_pct": 19.486256544502616
+  },
   "delay_pct": 1.2958480891544388,
-  "delay_kind": "full"
+  "delay_kind": "full",
+  "gain_pct": 1.4159608922263756,
+  "recovery_pct": 16.440097591394785,
+  "net_pct": 0.12011280307193672
  },
  "freqmine": {
   "cycles_hf_base": 57102709,
@@ -78,8 +96,17 @@
    "max_peak_c": 75.10000000000002,
    "emu_low_pct": 42.75436046511628
   },
-  "L2L_10": null,
+  "L2L_10": {
+   "cycles": 95146652,
+   "low_pct": 29.464285714285715,
+   "mean_peak_c": 74.56801470588239,
+   "max_peak_c": 74.83000000000004,
+   "emu_low_pct": 32.57267441860465
+  },
   "delay_pct": 0.9069790470044525,
-  "delay_kind": "full"
+  "delay_kind": "full",
+  "gain_pct": -0.22054879206605538,
+  "recovery_pct": -2.3646578054442364,
+  "net_pct": -1.127527839070508
  }
 }
