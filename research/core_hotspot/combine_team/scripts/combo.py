@@ -2,8 +2,12 @@
 
 cb-drowsy is applied to an HF base run's average block power (c6_gating bound_base.json, lin.py baseline) as a cut of
 the cache data-array leakage, the team's power model (origin/shadow-tag-drowsy-llc-l2 p2_thermal.interval_power):
-    cut_llc_i = leak_llc_i x (1 - TAG_SHARE)    x (1 - R) x s
-    cut_l2_i  = leak_l2_i  x (1 - L2_TAG_SHARE) x (1 - R) x s
+    cut_llc_i = leak_llc_i x WAY_LEAK x 16   x (1 - TAG_SHARE)    x (1 - R) x s
+    cut_l2_i  = leak_l2_i  x L2_WAY_LEAK x 8 x (1 - L2_TAG_SHARE) x (1 - R) x s
+(team: l2_sleeping / llc_sleeping are way equivalents; one way slot is WAY_LEAK = (1 - 0.6128) / 8 of a bank's
+leakage, L2_WAY_LEAK = (1 - 0.8002) / 4 of a private L2's; 16-way LLC bank, 8-way L2, s = sleeping share of the lines).
+v1 (calib.json, combo.jsonl, 2026-12-16 first pass) left out WAY_LEAK x 16 and L2_WAY_LEAK x 8 (whole leakage cut);
+v2 (calib_v2.json, combo_v2.jsonl) has them.
 R = 0.48 / 1.12, s = sleeping share of the lines (same for every bank and L2; wake energy left out -> upper side).
 The leakage slope of those blocks is scaled by the same factor (the cut follows the leakage with temperature).
 s per app: chosen so that the chip power ratio (screening, team floorplan, stock r0.14, with leakage feedback) equals
@@ -25,6 +29,8 @@ R = 0.48 / 1.12
 TAG_SHARE = (48 - 6 - 10 + 4) / (48 - 6 - 10 + 4 + 512)
 L2_TAG_SHARE = (48 - 6 - 9 + 4) / (48 - 6 - 9 + 4 + 512)
 L2L_10 = {'mmu': 0.45, 'fpu': 0.40, 'rf': 0.15}
+LLC_F = 16 * (1 - 0.6128) / 8      # team p2_thermal WAY_LEAK x assoc
+L2_F = 8 * (1 - 0.8002) / 4        # team l2_gate_policy L2_WAY_LEAK x assoc
 # team results/P2_CB_DROWSY.md: chip power base, cb-drowsy (W)
 TEAM = {'bodytrack': (98.135, 92.938), 'streamcluster': (122.543, 118.064), 'fluidanimate': (84.38, 79.739),
         'freqmine': (132.745, 122.66), 'canneal': (54.463, 50.35), 'blackscholes': (112.67, 105.856),
@@ -35,7 +41,7 @@ def drowsy(b, s):
     """(P0, base copy with scaled slopes, cut W) for sleeping share s."""
     P0 = dict(b.P); bb = copy.copy(b); bb.slope = dict(b.slope); cut = 0.0
     for i in range(16):
-        for name, share in ((f'core{i}_l2', 1 - L2_TAG_SHARE), (f'llc{i}', 1 - TAG_SHARE)):
+        for name, share in ((f'core{i}_l2', L2_F * (1 - L2_TAG_SHARE)), (f'llc{i}', LLC_F * (1 - TAG_SHARE))):
             leak = b.P[name] - b.dyn[name] if name.startswith('core') else min(b.P[name], lin.leak_tab(name, b.T0[name]))
             c = leak * share * (1 - R) * s
             P0[name] -= c; cut += c

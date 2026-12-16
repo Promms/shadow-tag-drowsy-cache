@@ -4,10 +4,11 @@ this run's copy matched). L2L_10+D: emu.json if finished, else the log (logs/emu
 mean of its last two iterations (n = iterations).
 Converted gain: owner's gem5 L2L_10 gain per point of emulated low-time drop (layout_bound table_gem5_L2L_10.md),
 k = gain_L2L_10 / (low_team - low_L2L_10); estimate = k x (low_team - low_X).
-python3 summ_emu.py <p2check dir> <calib.json> > table_emu.md"""
+python3 summ_emu.py <p2check dir> <calib.json> [v2] > table_emu.md   (v2: emu_v2/, logs_v2/)"""
 import json, sys
 from pathlib import Path
 P = Path(sys.argv[1]); cal = json.load(open(sys.argv[2])); E = P / 'combine_team'
+V = '_v2' if len(sys.argv) > 3 and sys.argv[3] == 'v2' else ''
 GAIN = {'swaptions': 1.61, 'blackscholes': 1.42, 'freqmine': 2.15, 'bodytrack': 2.34, 'streamcluster': -0.22}
 def hist(p): return json.load(open(p))['history']
 def log_hist(p):
@@ -17,10 +18,12 @@ print('| --- | ---: | --- | --- | --- | ---: | --- | ---: |')
 acc = []
 for a in GAIN:
     s = cal[a]['s']
-    t0 = hist(E / f'emu/{a}_team_s0.000/emu.json')[-1]; td = hist(E / f'emu/{a}_team_s{s:.3f}/emu.json')[-1]
+    t0 = hist(E / f'emu/{a}_team_s0.000/emu.json')[-1]
+    ft = E / f'emu{V}/{a}_team_s{s:.3f}/emu.json'
+    td = (hist(ft) if ft.exists() else log_hist(E / f'logs{V}/emu_{a}_team_{s}.log'))[-1]
     l0 = hist(P / f'layout_bound/emu/{a}_gdvfs_gen_L2L_10_{a}_stock/emu.json')[-1]
-    f = E / f'emu/{a}_gen_L2L_10_{a}_stock_s{s:.3f}/emu.json'
-    hd = hist(f) if f.exists() else log_hist(E / f'logs/emu_{a}_gen_L2L_10_{a}_stock_{s}.log')
+    f = E / f'emu{V}/{a}_gen_L2L_10_{a}_stock_s{s:.3f}/emu.json'
+    hd = hist(f) if f.exists() else log_hist(E / f'logs{V}/emu_{a}_gen_L2L_10_{a}_stock_{s}.log')
     if len(hd) < 2:
         print(f'| {a} | {s:.2f} | 반복 {len(hd)} | | | | | |'); continue
     ld = {k: (hd[-1][k] + hd[-2][k]) / 2 for k in ('low_pct', 'stretch_mean_pct')}

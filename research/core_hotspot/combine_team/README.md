@@ -95,6 +95,8 @@ GDVFS 여유: cb-drowsy는 칩 전력을 2.5 ~ 4.9 W 줄여 core 열점도 0.5 ~
 - **corr 회계에서는 L2L_10이 결합을 나쁘게 한다**(+0.57 ~ +0.83 K). 하위 유닛 floorplan 자체가 팀 block 모델보다 corr에서 +2.08 K 뜨겁게 보기 때문이다(layout_bound 7.6절). S0 기준(같은 해상도끼리)으로는 결합 −2.38 K(corr r0.14), −2.97 K(stock r0.14)다.
 - s = 1(모든 줄 잠, 상한)에서도 순서는 같다: 결합 −2.99 K(stock r0.14).
 
+**v2 정정 (2026-12-17, `calib_v2.json`, `combo_v2.jsonl`, `table_screen_v2.md`):** 위 v1 식은 캐시 누설 전체를 drowsy 대상으로 잡았다. 팀 모델은 way 하나가 LLC bank 누설의 (1 − 0.6128)/8, private L2 누설의 (1 − 0.8002)/4만 차지한다고 본다(16-way LLC 77%, 8-way L2 40%; `p2_thermal.WAY_LEAK`, `l2_gate_policy.L2_WAY_LEAK`). v2는 이 몫을 곱했다. s를 다시 보정하면 s = 0.51(streamcluster) ~ 0.99(blackscholes)이고 clip은 없다. 결과는 v1과 0.02 K 안이다: stock r0.14 D −1.31, L2L_10 −0.83, 결합 −2.04, 겹침 +0.11, cb-drowsy 위 L2L_10 몫 −0.72 K(v1 −1.32, −0.83, −2.05, +0.10, −0.74). corr r0.14 결합 −0.29, 몫 +0.70 K. 달라지는 것은 s = 1 상한뿐이다(D −1.58, 결합 −2.29 K; v1 −2.32, −2.99). 보정이 총 전력을 맞추므로 LLC와 L2 사이 배분만 바뀌고, 그 배분은 peak에 거의 영향이 없다.
+
 ## 4. 상한 계산 2: GDVFS 여유 (에뮬레이션, `scripts/emu_combo.py`, `table_emu.md`)
 
 **방법:** layout_bound `emu_layout.py`(GDVFS 74.5 °C 규칙, stock, r 0.15, HF base 기록, 낮은 core는 0.97 V / 2.25 GHz, 기록 시간은 다시 맞추지 않음)에 cb-drowsy 절감을 기록마다 넣었다: `llc<i>`, `core<i>_l2`의 (전력 − 동적) × 데이터 몫 × (1 − R) × s. s는 3절 보정값. 5 GDVFS 앱 × {team, team+D, L2L_10, L2L_10+D}. team과 L2L_10(s = 0)은 layout_bound 에뮬레이션과 같은 값이 나왔다(team 낮은 동작점 % 29.5 / 18.8 / 48.8 / 42.8 / 49.3 그대로, L2L_10은 첫 반복들이 같아 중간에 멈추고 layout_bound 값을 썼다).
@@ -116,6 +118,8 @@ GDVFS 여유: cb-drowsy는 칩 전력을 2.5 ~ 4.9 W 줄여 core 열점도 0.5 ~
 - load +1 지연 상한(layout_bound l: swaptions 0.33, blackscholes 1.30, freqmine 1.35, bodytrack 1.15, streamcluster 0.91%)을 빼면 cb-drowsy 위 L2L_10 순이득은 swaptions +1.39, blackscholes +0.04, freqmine +0.92, bodytrack +0.99, streamcluster −1.14%, 4앱 평균 +0.84%, 5앱 평균 +0.44%다. L2L_10 단독 순이득(5앱 +0.45%)과 같다. 즉 cb-drowsy와 합쳐도 L2L_10 몫은 늘지도 줄지도 않는다.
 - 이 환산은 에뮬레이션 낮은 동작점 시간 → gem5 이득의 비를 L2L_10 gem5 쌍에서 가져왔다. cb-drowsy가 GDVFS 아래서 실제로 얼마나 빨라지는지는 gem5로 잰 적이 없다. 에뮬레이션은 기록 시간을 다시 맞추지 않고, cb-drowsy의 깨움 에너지와 cycle 변화(팀 측정 −0.06 ~ +0.20%, dedup 제외)를 넣지 않았다.
 
+**v2 정정 (2026-12-17, `table_emu_v2.md`):** 같은 정정을 넣어 team+D, L2L_10+D를 다시 돌렸다(`emu_v2/`, `logs_v2/`). 4앱 평균 환산 이득은 D +1.16, 결합 +3.01, cb-drowsy 위 L2L_10 몫 +1.86%로 v1과 0.01 %p 안이다. 낮은 동작점 %는 앱별로 0.1 %p 안에서 같다. streamcluster L2L_10+D v2는 시작이 늦어 반복 수가 적다(표의 n).
+
 ## 5. 추천 run
 
 마감 2026-12-18 23:59. 지금 2026-12-16 21시. 약 50시간. PC1은 gem5 동시 5개, run당 6 ~ 9시간.
@@ -130,9 +134,91 @@ GDVFS 여유: cb-drowsy는 칩 전력을 2.5 ~ 4.9 W 줄여 core 열점도 0.5 ~
 
 - 3절과 4절의 요약: 온도(자기 정상 상태)와 GDVFS 여유 둘 다 cb-drowsy와 L2L_10은 거의 더해진다(겹침 ≤ 0.11 K, 낮은 동작점 시간 감소는 합과 ±0.7 %p 안). 결합은 각각보다 낫지만, cb-drowsy를 기준선으로 놓으면 L2L_10이 더하는 몫은 L2L_10 단독과 같은 크기(stock r0.14 −0.74 K, GDVFS 순 +0.44%)라 owner 판정 기준(−1.0 K 또는 순 +1%)에는 여전히 못 미친다.
 
+## 6. 1번 run 준비: 팀 틀 HotSpot replay (2026-12-17)
+
+8앱 × {base, cb-drowsy} × {team, L2L_10} = 16 칸 중 base 8앱 × 2 floorplan은 끝났다. cb-drowsy 8 run은 팀 run 출력이 오면 돌린다.
+
+### 6.1 방법 (`scripts/replay_team.py`, `run_replay.sh`, `summ_replay.py`)
+- 팀 브랜치 `problem2/rc_thermal.py`와 같은 순서다. thermal.config의 `-r_convec`을 0.14로 둔다. `p2_thermal.run`은 dumps 0..n−2(n = power.txt.gz의 기록 수, 끝 표시에서 잘린 마지막 기록은 뺌), 최대 20 pass, 0.02 K로 자기 정상 상태(`st/start.steady`)를 만든다. `p2_thermal.replay`는 그 상태에서 기록마다 HotSpot transient(`th/thermal.json`)를 돈다.
+- 팀 코드: `origin/shadow-tag-drowsy-llc-l2` e65c139의 `git archive` 사본(PC1 `p2check/combine_team/teamcode_e65c139/`, 고치지 않음)을 import한다. 그래서 cb-drowsy run의 `waffle.json`(`llc_sleeping`, `l2_sleeping`, `llc_wakes`, `l2_wakes`, `ways_off`, `l2_ways_off`)이 팀과 같은 식으로 전력에 들어간다. energy model은 `rconv_sweep/hf/pw/energy`(HF `pw/energy`, `p2check/pw/energy`와 md5 같음)다.
+- L2L_10: `--layout layout_bound/layouts/gen/L2L_10_<app>_stock.json`. `layout.install`이 chip.flp와 ptrace를 하위 유닛 조각으로 펴고, 블록 온도는 조각의 전력 몫 가중 평균으로 되돌린다(p2_fs.py `--layout`, emu_layout.py와 같다). replay는 HotSpot이 쓴 조각 온도(`step.ttrace`)를 따로 남긴다.
+- 기록별 McPAT 입력: base는 `rconv_sweep/inputs/<app>_base`(이미 있음)를 쓰고, cb-drowsy는 첫 replay가 `combine_team/inputs/<app>_cb-drowsy`에 한 기록씩 만든다(`rconv_sweep/scripts/lazy.py`). 팀 브랜치의 `p2_mcpat.py`, `p2_energy.py`, `configs/`는 이 브랜치 기준(93309ba)과 같다.
+- 지표(`summary.json`, °C):
+  - `rp_mean`: 기록마다 모든 조각의 면적 가중 평균을 내고 그 시간 평균을 낸 값(팀 표 "평균 온도")
+  - `rp_peak`: 기록별 가장 뜨거운 조각의 최댓값(팀 표 "최고 온도"; L2L_10에서는 하위 유닛 조각 기준)
+  - `rp_peak_block`: 같은 값을 팀 블록으로 읽은 것(조각 가중 평균)
+  - `st_peak`, `st_mean`: 자기 정상 상태
+  - `power_w`: replay 평균 칩 전력
+
+  L2L_10은 다이가 7.1% 넓어 차가운 면적이 늘므로, 면적 평균 온도에는 그 몫도 들어 있다.
+
+### 6.2 검증 (`table_replay_base.md`)
+- **base run이 팀 base run과 같다.** PC1의 HF LoopPoint base run 8개(`rconv_sweep/stage/<app>_base`, HF revision 49df514)의 측정 cycle은 팀 표(`results/P2_CB_DROWSY.md`)의 base cycle과 8앱 모두 같다(114,682,424 / 72,072,015 / 410,537,971 / 130,814,522 / 111,194,858 / 57,102,709 / 86,082,584 / 81,938,731).
+- **team floorplan replay = 팀 표.** 8앱 base 모두 평균 온도, 최고 온도, 칩 전력이 팀 표와 0.00 차이다(전력 최대 0.005 W, 표의 반올림). 그래서 팀 표의 "평균 온도"는 replay 기록의 면적 평균의 시간 평균이고, "최고 온도"는 replay 기록 중 가장 뜨거운 블록의 최댓값이다.
+- **L2L_10 replay와 layout_bound.** base L2L_10의 자기 정상 상태 peak Δ(team 대비)는 layout_bound screening(stock r0.14)과 5앱에서 0.02 K 안이다. freqmine, streamcluster, swaptions는 replay 쪽 이득이 0.20 ~ 0.24 K 작다(replay −1.50 / −1.60 / −1.76, screening −1.72 / −1.80 / −2.00). layout_bound 3절이 적은 screening과 전체 loop 차(stock 최대 0.21 K)와 같은 크기다. screening은 누설을 선형으로 근사하고, 이 세 앱은 열점이 exu 조각으로 옮겨 간다.
+- **drowsy 경로(합성 확인, `make_synth.py`):** blackscholes base run에 `waffle.json`을 만들어 붙였다. 모든 기록, bank, L2에서 잠든 줄을 같게 두었다(llc_sleeping 16 × s, l2_sleeping 8 × s, s = 0.991, 깨움 0). team floorplan replay는 105.88 W, 평균 70.60, 최고 77.24 °C다. 팀이 측정한 blackscholes cb-drowsy는 105.856 W, 70.59, 77.23 °C로 0.02 안이다. 그래서 팀 코드의 drowsy 전력 식이 이 replay 안에서 돈다. 같은 합성 run의 L2L_10은 104.82 W, 69.67, 76.52 °C다. 4칸으로 놓으면 결합 −2.21 K, cb-drowsy 위 L2L_10 몫 −0.72 K(최고 온도)이고, screening v2(−2.25, −0.74)와 맞는다.
+
+### 6.3 base 절반 결과 (팀 틀, r0.14, 최고 온도 = 하위 유닛 조각, °C)
+
+| 앱 | base·team | base·L2L_10 | Δ (K) | 평균 온도 team / L2L_10 |
+| --- | ---: | ---: | ---: | --- |
+| blackscholes | 78.73 | 77.82 | −0.91 | 72.11 / 71.09 |
+| bodytrack | 78.33 | 77.42 | −0.91 | 68.96 / 68.10 |
+| canneal | 61.25 | 61.66 | +0.41 | 59.12 / 58.74 |
+| dedup | 72.49 | 72.13 | −0.36 | 64.11 / 63.57 |
+| fluidanimate | 73.28 | 73.45 | +0.17 | 65.75 / 65.13 |
+| freqmine | 83.75 | 82.24 | −1.51 | 76.59 / 75.08 |
+| streamcluster | 80.77 | 79.11 | −1.66 | 74.32 / 73.14 |
+| swaptions | 84.15 | 82.39 | −1.76 | 76.32 / 74.78 |
+| 평균 | 76.59 | 75.78 | −0.82 | 69.66 / 68.70 |
+
+- 팀 블록으로 읽은 최고 온도는 canneal 61.38(+0.13), freqmine 81.62(−2.13), swaptions 82.14(−2.01)이고, 나머지는 조각 기준과 같다.
+- 이것은 cb-drowsy가 없는 base 위의 L2L_10이다. cb-drowsy 위 몫은 screening v2로 평균 −0.72 K(자기 정상 상태), 합성 blackscholes로 −0.72 K(replay 최고 온도)다.
+
+### 6.4 Promms 님에게 받을 파일
+cb-drowsy run 8개(blackscholes, bodytrack, canneal, dedup, fluidanimate, freqmine, streamcluster, swaptions)다. base run은 받지 않는다(PC1의 HF run과 같은 run이다).
+- 팀 PC의 위치: 팀 브랜치 `problem2/gem5/run_compare.sh`를 `LP=1`로 돌렸으므로 `$TOOL_ROOT/p2check/cmp_lp/<app>_cb-drowsy/`다(`C=$P/cmp_lp`, `out=$C/${app}_${pol}`, 52줄). 팀 표를 만든 rc_thermal 출력은 그 사람이 정한 ST_DIR, TH_DIR에 있다.
+
+| 파일 (run 폴더 안) | 필수 | 크기 (base run 기준 추정) | 쓰는 곳 |
+| --- | --- | --- | --- |
+| `power.txt.gz` | 필수 | 10 ~ 79 MB(canneal), 8개 약 200 MB | 기록별 McPAT 입력, 기록 수 |
+| `waffle.json` | 필수 | HF waffle run 0.4 ~ 6.8 MB. cb-drowsy는 키가 더 많아(`llc_sleeping`, `l2_sleeping`, `llc_wakes`, `l2_wakes`, `l2_ways_off`, `way_log`, `l2_log`) 그보다 클 것 | drowsy·L2 전력 |
+| `config.json` | 거의 필수 | 약 3 MB | `p2_mcpat.convert`가 읽는다. 없으면 `run_replay.sh`가 `p2check/restore_check_lp_blackscholes/config.json`을 대신 넣는다(rconv_sweep이 HF run에 한 방식). drowsy run 설정이 McPAT 입력에 다르게 들어가는지는 확인하지 못했다 |
+| `phases.json`, `trace.json` | 권장 | 수 KB | 측정 cycle 확인(팀 표 cycle과 대조) |
+| 팀 rc_thermal 0.14 출력의 `TH_DIR/thermal.json`, `ST_DIR/start.steady` | 선택 | 수십 MB | team floorplan cb-drowsy replay를 기록 단위로 대조 |
+| `stats.txt.gz` | 필요 없음 | 100 ~ 950 MB | – |
+
+- **둘 곳(PC1 WSL):** `~/projects/swe3021-toolchain/p2check/combine_team/team_runs/<app>_cb-drowsy/`에 위 파일을 바로 넣는다(예: `team_runs/bodytrack_cb-drowsy/power.txt.gz`). 선택 파일은 `team_runs/<app>_cb-drowsy/team_rc014/{st,th}/`에 둔다.
+
+### 6.5 파일이 오면 실행할 명령 (PC1)
+
+```sh
+# WSL 셸 안에서
+cd /mnt/c/Users/user/orca/workspaces/swe3021-multicore-thermal/weakfish
+ls ~/projects/swe3021-toolchain/p2check/combine_team/team_runs/*_cb-drowsy/{power.txt.gz,waffle.json}   # 8 x 2개
+POLS=cb-drowsy NJ=4 bash research/core_hotspot/combine_team/scripts/run_replay.sh
+# 표: ~/projects/swe3021-toolchain/p2check/combine_team/replay/table_replay.md (16칸 + 검증 표)
+# 한 앱만: APPS=bodytrack POLS=cb-drowsy bash research/core_hotspot/combine_team/scripts/run_replay.sh
+```
+
+Windows 쪽에서는 `wsl.exe -d Ubuntu-24.04 -- env POLS=cb-drowsy NJ=4 bash /mnt/c/Users/user/orca/workspaces/swe3021-multicore-thermal/weakfish/research/core_hotspot/combine_team/scripts/run_replay.sh`로 돌린다.
+
+- 예상 시간: base 절반(NJ 4, 에뮬레이션과 동시)은 1시간 50분 걸렸다. team floorplan은 2 ~ 12분, L2L_10은 11 ~ 27분이고, canneal L2L_10이 68분이다. cb-drowsy는 기록별 입력 만들기가 더해진다(앱당 5초 ~ 6분, canneal 메모리 약 6 GB). 그래서 1.5 ~ 2.5시간으로 본다.
+- 끝난 칸(`summary.json`)은 건너뛰고, 반쯤 만든 폴더는 `replay/failed/`로 옮긴 뒤 다시 돈다.
+- 확인할 것: 표 맨 위의 검증 표에서 cb-drowsy 줄이 팀 표(평균, 최고, 칩 전력)와 0.0x 안인지 본다. 다르면 config.json(대체본 여부)이나 받은 run이 팀 표를 만든 run과 같은지부터 본다.
+
+### 6.6 실제 파일 없이 확인하지 못한 것
+- cb-drowsy `waffle.json`의 실제 키와 길이. 팀 `p2_fs.py`는 `ways_off`, `l2_ways_off`, `llc_sleeping`, `l2_sleeping`, `llc_wakes`, `l2_wakes`를 기록마다 붙인다(`--drowsy-wake`, `--l2-ways`, `--l2-drowsy-wake`일 때; 675, 682 ~ 724, 766, 856 ~ 858줄). line gating 키(`llc_gate_off` 등)는 `--line-gate`를 쓰지 않은 cb-drowsy에는 없을 것이다. FG-DVFS를 쓰지 않으므로 `fg`도 없을 것이다. 합성 확인은 위 6개 키로만 했다.
+- 기록 수와 키 배열 길이가 맞는지(p2_thermal은 dump 번호로 바로 index한다).
+- cb-drowsy run의 `power.txt.gz`에 L1D way-halting 카운터가 더 들어 있는 경우(팀 커밋 e65c139 메시지: 결과는 그 카운터가 있던 바이너리로 돌림). p2_mcpat이 모르는 이름을 무시한다고 보지만 그 파일로 돌려 보지 않았다.
+- `config.json`이 없을 때 대체본이 같은 McPAT 입력을 내는지.
+- 팀 표의 cb-drowsy 값이 이 코드(e65c139 p2_thermal)와 같은 energy model로 계산됐는지. base는 0.00으로 맞았다.
+- dedup cb-drowsy는 cycle이 base보다 5.98% 적다(팀 표). 측정 구간이 같은 일이라는 LoopPoint 전제와 다르지만, replay는 그 run의 기록을 그대로 쓴다.
+
 ## 파일
 - `scripts/combo.py`: screening(보정 `calib`, 결합 `eval`), `scripts/run_combo.sh`
 - `scripts/emu_combo.py`: GDVFS 에뮬레이션 + cb-drowsy 절감(`layout_bound/scripts/emu_layout.py`에서 만듦), `scripts/run_emu.sh`, `scripts/run_emu_d.sh`
 - `scripts/summ_combo.py`, `scripts/summ_emu.py`: 표; `scripts/_peek.py`, `_traj.py`: 에뮬레이션 진행 확인
-- `calib.json`(앱별 s), `combo.jsonl`(46 기준선 × 9 경우의 peak), `table_screen.md`, `table_emu.md`
-- PC1 원본: `~/projects/swe3021-toolchain/p2check/combine_team/`(`emu/`, `logs/`)
+- `calib.json`(앱별 s), `combo.jsonl`(46 기준선 × 9 경우의 peak), `table_screen.md`, `table_emu.md`: v1. `calib_v2.json`, `combo_v2.jsonl`, `table_screen_v2.md`, `table_emu_v2.md`: v2(팀 way 몫 반영)
+- 6절: `scripts/replay_team.py`(팀 rc_thermal + layout.install + 조각 온도), `scripts/run_replay.sh`(16칸 실행), `scripts/summ_replay.py`(표), `scripts/make_synth.py`(합성 drowsy 확인), `scripts/run_emu_v2.sh`, `table_replay_base.md`(base 절반과 검증 표)
+- PC1 원본: `~/projects/swe3021-toolchain/p2check/combine_team/`(`emu/`, `logs/`, `emu_v2/`, `logs_v2/`, `replay/`, `replay_check/`(합성·검증 replay), `teamcode_e65c139/`, `inputs/`, `team_runs/`)

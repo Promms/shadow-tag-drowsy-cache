@@ -1,7 +1,7 @@
 """combine_team: layout_bound/scripts/emu_layout.py (offline GDVFS emulation, team rule 74.5 C, stock, r 0.15) with
 the team cb-drowsy cut on the LLC banks and private L2s: every record, the leakage part (power - dynamic) of llc<i>
 and core<i>_l2 is cut by data share x (1 - R) x s (combo.py; wake energy left out). s = 0 gives emu_layout.py.
-Output in p2check/combine_team/emu/<app>_<layout>_s<s>/.
+Output in p2check/combine_team/emu_v2/<app>_<layout>_s<s>/ (v2: cut x team way shares, combo.py; v1 in emu/).
 python3 emu_combo.py <c6_gating dir> <app> gdvfs <layout name> <s>
 
 Original notes:
@@ -25,7 +25,7 @@ from pathlib import Path
 D = Path(sys.argv[1]).resolve(); P = D.parent; sys.path.insert(0, str(D / 'repo'))
 import problem2.p2_thermal as T
 app, pol, lay = sys.argv[2], sys.argv[3], sys.argv[4]; rule = 'causal100'; SL = float(sys.argv[5])
-R = 0.48 / 1.12; SH = {'l2': 1 - T.L2_TAG_SHARE if hasattr(T, 'L2_TAG_SHARE') else 1 - 35 / 547, 'llc': 1 - T.TAG_SHARE}
+R = 0.48 / 1.12; SH = {'l2': 8 * (1 - 0.8002) / 4 * (1 - 35 / 547), 'llc': 16 * (1 - 0.6128) / 8 * (1 - T.TAG_SHARE)}   # v2: team way shares (combo.py)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'layout_bound' / 'scripts')); import layout as LAY
 SPEC = LAY.load_spec(str(Path(__file__).resolve().parents[2] / 'layout_bound' / 'layouts' / f'{lay}.json'))
 LST = LAY.install(T, SPEC)          # split pieces supported (layout.install)
@@ -45,7 +45,7 @@ for d in range(n):
     dyn.append(T.predict(model, T.read_stats(I / f'dump{d}/mcpat.xml')[1]))
     act.append([x['crossbar_activity'] for x in json.load(open(I / f'dump{d}/normalized.json'))['routers']])
 interval = json.load(open(I / 'dump0/normalized.json'))['seconds']
-W = P / 'combine_team/emu' / f"{app}_{lay.replace('/', '_')}_s{SL:.3f}"; W.mkdir(parents=True, exist_ok=True)
+W = P / 'combine_team/emu_v2' / f"{app}_{lay.replace('/', '_')}_s{SL:.3f}"; W.mkdir(parents=True, exist_ok=True)
 start = W / 'seed.steady'
 _src = D / (f'startB/{app}.steady' if FIX else f'work/{app}_base/stock_r0.14/base/start.steady')
 if SPEC.get('split'):
