@@ -1,0 +1,138 @@
+# combine_team: L2L_10과 팀 개선안의 결합 조사 (gem5 없이)
+
+owner 연구 노트(팀 보고서 문장 아님). 2026-12-16 조사. gem5 run과 gem5 재빌드는 하지 않았다. HotSpot 후처리(screening, GDVFS 에뮬레이션)만 돌렸다.
+
+## 1. 팀 개선안 목록 (2026-12-16 `git fetch origin --prune` 기준)
+
+본 곳: `git branch -r`(origin/main, origin/shadow-tag-drowsy-llc-l2, origin/tapetapetap/core-hotspot-thermal-gain), main 커밋 21개 전부, `gh pr list -R Promms/swe3021-multicore-thermal --state all`(PR 0개), `gh issue list`(0개), owner 바탕화면 "멀티코어컴퓨팅 과제"(카톡 txt 1개, 스크린샷 2장), HF dataset `seunghaLee/swe3021-p2-inputs`(revision 49df514, 2026-12-06 이후 갱신 없음).
+
+| # | 개선안 | 무엇을 바꾸나 | 구현 위치 | 결과 숫자 | 완성도 |
+| --- | --- | --- | --- | --- | --- |
+| T1 | **cb-drowsy** (Shadow-tag Cost-Benefit Drowsy LLC+L2) | LLC bank와 private L2의 세트마다 최근 k개 줄만 깨어 있고 나머지는 데이터를 지닌 채 drowsy 전압(R = 0.48/1.12)으로 잔다. 깨움 1 cycle. k는 2M cycle마다 shadow tag의 LRU 위치별 hit로 고른다. way 끄기 규칙(cb2, l2 gate)은 기록만(`--no-way-close`). FG-DVFS 없음, GDVFS 없음 | branch `origin/shadow-tag-drowsy-llc-l2` 커밋 e65c139 (Promms, 2026-12-13): `problem2/drowsy_policy.py`, `waffle_cb_policy.py`, `l2_gate_policy.py`, `p2_thermal.py`(drowsy·L2·line gating 전력), `p2_fs.py`(+317줄), `mesi_three_level_mesh.py`, gem5 패치 `p2-shadow-tag-drowsy.patch`(2318줄, SLICC 프로토콜·CacheMemory 변경), `run_compare.sh` 실행 종류 `cb-drowsy` | 8앱, base 대비(r_convec 0.14, 자기 정상 상태, `results/P2_CB_DROWSY.md`): 최고 온도 평균 −1.29 K(−0.25 ~ −2.31), 평균 온도 −1.33 K, 칩 전력 −5.84%, 에너지 −6.52%, cycles −0.72%(dedup −5.98% 제외하면 −0.06 ~ +0.20%) | 코드 + 8앱 run 있음. main에 merge 안 됨, PR 없음. run 출력(power.txt.gz, waffle.json)은 PC1에도 HF에도 없다 |
+| T2 | directory로 코어 P-state/C-state 정하기 (유영준, 카톡 2026-12-06 "WaFFLe 개선 가설 3") | LLC directory 정보(공유자, 전달, 무효화)로 코어 V/F·C-state 결정 | 없음 (claude.ai artifact 링크만, 저장소·브랜치에 코드 없음) | 없음 | 아이디어 단계. 가설 1·2는 어디에도 없다 |
+| (기준) | main: GDP(P1/P2/GDVFS), WaFFLe(ws, fgdvfs, waffle), LoopPoint 구간, gem5 수정 패치 15개 | 과제 기준선 | `problem2/` | `results/P2_BASE_WS_WAFFLE.md` 8앱: ws −0.53 K, waffle −0.79 K(최고 온도) | merge됨. 개선안이 아니라 비교 기준 |
+
+- 팀의 주력 개선안: 남아 있는 개선안 브랜치는 cb-drowsy 하나이고, 그 브랜치의 README가 "이 브랜치의 제안"으로 적는다. 카톡 기록(12-05, 12-06)에는 주력 결정이 없다(12-06 이후 기록 없음).
+- 팀 cb-drowsy 결과의 측정 조건은 owner L2L_10과 다르다: LoopPoint 구간(LP=1), main 15 패치 + drowsy 패치 바이너리, r_convec 0.14, GDVFS 없음, 실행마다 자기 정상 상태. owner L2L_10의 gem5 쌍은 main 14 패치(`o3-interrupt-taken-twice.patch` 없음) + c6 패치 바이너리, GDVFS 74.5 °C, r 0.15 stock이다.
+
+## 2. 결합 가능성
+
+### 2.1 T1 cb-drowsy × L2L_10
+
+**물리:** 서로 다른 곳을 겨냥한다. cb-drowsy는 LLC bank와 private L2의 누설(캐시 데이터 배열)을 줄이고, L2L_10은 core 블록(mmu, FPU, RF)의 밀도를 낮추고 private L2 절반을 lsu 행과 exu 행 사이 띠로 옮긴다. 겹치는 곳은 private L2 하나다: L2L_10에서 L2 절반이 열점 행 사이에 있으므로 L2 누설을 줄이면 그 띠가 더 차가워진다. screening(3절)에서 두 효과는 거의 더해진다(겹침 +0.04 ~ +0.11 K, 합의 5% 안).
+
+GDVFS 여유: cb-drowsy는 칩 전력을 2.5 ~ 4.9 W 줄여 core 열점도 0.5 ~ 2.3 K 낮춘다(stock r0.14). 그래서 cb-drowsy만으로도 GDVFS 낮은 동작점 시간이 준다(4절). 두 개선안이 같은 "GDVFS 여유"를 나눠 갖는 셈이라, GDVFS 이득 쪽에서는 단순 합보다 작을 수 있다(4절 에뮬레이션).
+
+**코드:**
+- `git merge-tree HEAD origin/shadow-tag-drowsy-llc-l2`: 충돌 2파일. `problem2/gem5/p2_fs.py`(cache hierarchy 생성 인자 한 곳: owner `router_latency=` vs 팀 drowsy 인자들, 둘 다 넣으면 됨), `problem2/p2_thermal.py`(상수 블록, `interval_power` 시그니처·docstring·L2 누설 줄: owner C6 `gated=` vs 팀 `l2_ways_off`, `llc_sleeping` 등, 둘 다 넣으면 됨). `run_compare.sh`는 자동 merge. 손 작업 1시간 안쪽으로 본다.
+- owner `--layout`은 python 쪽(p2_fs.py → `layout.install`이 p2_thermal floorplan을 바꿈)이라 gem5 재빌드가 필요 없다. 지연 knob(`--op-lat-add`, `p2_core.py`)도 python이다.
+- **gem5 바이너리:** cb-drowsy는 main 15 패치 + `p2-shadow-tag-drowsy.patch`(SLICC 프로토콜 변경 포함) 빌드가 필요하다. PC1의 `gem5`, `gem5-p2`(2026-12-05), `gem5-c6`(2026-12-10) 어디에도 drowsy 코드가 없다(`src/mem`에 drowsy 없음). 결합 gem5 run에는 재빌드가 필요하다.
+- **online GDVFS가 drowsy를 보지 못한다(팀 코드 그대로면):** 팀 브랜치 `p2_fs.py`의 `gdvfs_step()`은 `stepper.step(stats, routers, bank_on, levels)`만 부르고 `llc_sleeping`, `l2_sleeping`, `ways_off` 등을 넘기지 않는다. 또 기록 loop에서 `gdvfs_step()`이 `waffle_record()`보다 먼저 불린다(팀 브랜치 p2_fs.py 927–930줄 부근). 그래서 `--gdvfs`와 cb-drowsy를 같이 켜면 gem5는 돌지만, GDVFS가 읽는 온도에는 drowsy 누설 절감이 빠진다. 결합 GDVFS run을 하려면 순서를 바꾸고 그 기록의 sleeping 수를 넘기는 수정이 필요하다(수십 줄). 끝난 뒤 `p2_thermal.replay`는 sleeping을 반영하므로 replay 온도와 online 온도가 어긋난다.
+- 옵션 충돌은 없다: `--gdvfs`는 `--fg-dvfs`와만 배타이고, cb-drowsy는 `--fg-dvfs`를 쓰지 않는다.
+
+**측정 틀 두 가지:**
+- (a) 팀 틀(GDVFS 없음, 온도·전력·에너지 비교): floorplan은 cycle을 바꾸지 않는다(load +1 지연 상한 제외). 그래서 팀 cb-drowsy run의 전력 기록을 L2L_10 floorplan으로 HotSpot replay하면 gem5 없이 결과가 나온다. 필요한 것은 팀 run 출력(power.txt.gz, waffle.json, 구간 파일)뿐이다.
+- (b) owner 틀(GDVFS 74.5 °C, 성능 비교): gem5 run이 필요하고, 위의 재빌드와 online GDVFS 수정이 필요하다.
+
+### 2.2 T2 directory P/C-state × L2L_10
+
+코드와 결과가 없어 결합을 판단할 수 없다. 겨냥하는 것(코어 V/F·C-state 결정)은 GDVFS 쪽이라, 생긴다면 L2L_10의 GDVFS 여유와 같은 자리를 다툰다.
+
+### 2.3 main WaFFLe(ws/waffle) × L2L_10 (참고, 개선안 아님)
+
+이미 `layout_bound` 7.5절에 있다: WaFFLe 위 L2L_10 −1.40 K(corr r0.14, S0 기준), base 위 −1.45 K. 더해진다.
+
+## 3. 상한 계산 1: 자기 정상 상태 온도 (screening, `scripts/combo.py`, `table_screen.md`, `combo.jsonl`)
+
+**방법:**
+- 기준선: HF base run 8앱(revision 49df514, `c6_gating/work/<app>_base/<bl>_r<r>/base/bound_base.json`, 수렴한 46개). layout_bound `lin.py` screening(블록 평균 전력, 선형 누설 되먹임, HotSpot block steady 고정점)을 그대로 썼다.
+- cb-drowsy 적용: 팀 브랜치 `p2_thermal.interval_power`와 같은 식으로 블록 평균 전력에서 뺐다. 블록마다 `cut = 누설 × 데이터 몫 × (1 − R) × s`. 데이터 몫은 LLC 1 − TAG_SHARE(36/548), L2 1 − L2_TAG_SHARE(35/547), R = 0.48/1.12. s = 자는 줄 비율(모든 bank와 L2에 같게). 그 블록의 누설 기울기도 같은 비율로 줄였다. 깨움 에너지(줄당 0.177 nJ)는 넣지 않았다(이득 쪽으로 치우침).
+- s 보정: 앱마다 팀 floorplan, stock r0.14에서 칩 전력 비(누설 되먹임 포함)가 팀 측정 cb-drowsy/base 칩 전력 비와 같아지도록 s를 골랐다(`calib.json`). s = 0.34(streamcluster) ~ 0.65(blackscholes, fluidanimate). s = 1(모든 줄이 잠)은 `+Dmax` 열에 따로 적었다.
+- **보정 확인:** 이렇게 만든 cb-drowsy 단독 Δpeak(stock r0.14, 팀 floorplan)과 팀 측정 Δ최고 온도(자기 정상 상태, r0.14):
+
+| 앱 | 이 screening | 팀 측정 |
+| --- | ---: | ---: |
+| bodytrack | −1.10 | −1.07 |
+| streamcluster | −1.02 | −1.04 |
+| fluidanimate | −0.85 | −0.94 |
+| freqmine | −2.33 | −2.31 |
+| canneal | −0.98 | −0.98 |
+| blackscholes | −1.51 | −1.50 |
+| dedup | −0.53 | −0.25 |
+| swaptions | −2.21 | −2.19 |
+| 평균 | −1.32 | −1.29 |
+
+  dedup만 0.28 K 다르다(팀 dedup cb-drowsy run은 cycles −5.98%로 실행 자체가 다르다). 나머지 7앱은 0.09 K 안이다.
+- L2L_10 단독도 layout_bound 값과 같다(stock r0.14 −0.83, corr r0.14 +0.63, S0 대비 corr −1.45 / stock −1.75 K).
+- floorplan: team = 팀 block 모델, S0 = exu 하위 유닛(safe.py), L2L_10 = safe.py struct L2S + mmu 0.45, FPU 0.40, RF 0.15 mm²/tile.
+
+**결과 (8앱 평균, K, 팀 block floorplan·cb-drowsy 없음 대비; r0.15 stock은 6앱):**
+
+| 기준 | D (cb-drowsy) | L2L_10 | L2L_10 + D | 합 (D + L2L_10) | 겹침 (결합 − 합) | L2L_10+D − D (cb-drowsy 위 L2L_10 몫) | D 상한 s=1 | L2L_10+D, s=1 | S0 대비 L2L_10 / L2L_10+D |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| stock r0.10 | −0.65 | −0.37 | −0.97 | −1.01 | +0.04 | −0.32 | −1.16 | −1.46 | −1.22 / −1.82 |
+| **stock r0.14** | −1.32 | −0.83 | **−2.05** | −2.15 | +0.10 | **−0.74** | −2.32 | −2.99 | −1.75 / −2.97 |
+| stock r0.15 | −1.24 | −0.71 | −1.84 | −1.95 | +0.11 | −0.60 | −2.31 | −2.81 | −1.46 / −2.58 |
+| corr r0.10 | −0.63 | +0.79 | +0.20 | +0.16 | +0.04 | +0.83 | −1.14 | −0.29 | −1.33 / −1.92 |
+| corr r0.14 | −0.99 | +0.63 | −0.30 | −0.36 | +0.06 | +0.69 | −1.78 | −1.04 | −1.45 / −2.38 |
+| corr r0.15 | −1.17 | +0.51 | −0.60 | −0.66 | +0.06 | +0.57 | −2.10 | −1.47 | −1.58 / −2.69 |
+
+앱별 (stock r0.14, K, 팀 floorplan 대비; 괄호는 열점 블록):
+
+| 앱 | s | 팀 peak °C | D | L2L_10 | L2L_10 + D | L2L_10+D − D |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| blackscholes | 0.65 | 78.72 (ren) | −1.51 | −0.93 | −2.26 | −0.75 |
+| bodytrack | 0.57 | 75.21 (ren) | −1.10 | −0.59 | −1.60 | −0.49 |
+| canneal | 0.64 | 61.11 (router) | −0.98 | +0.11 | −0.69 | +0.29 |
+| dedup | 0.41 | 68.39 (ren) | −0.53 | +0.12 | −0.41 | +0.12 |
+| fluidanimate | 0.65 | 72.30 (ren) | −0.85 | +0.14 | −0.72 | +0.12 |
+| freqmine | 0.56 | 83.55 (ren) | −2.33 | −1.72 | −3.92 | −1.59 |
+| streamcluster | 0.34 | 80.18 (ren) | −1.02 | −1.80 | −2.72 | −1.70 |
+| swaptions | 0.57 | 84.14 (ren) | −2.21 | −2.00 | −4.09 | −1.88 |
+
+- **거의 더해진다.** 겹침은 +0.04 ~ +0.11 K(합의 5% 안)다. 두 개선안이 다른 블록의 전력을 다루기 때문이다.
+- **팀 block 기준(stock r0.14)으로 결합은 −2.05 K다.** cb-drowsy 단독(−1.32)보다 0.74 K 더 낮다. 그러나 cb-drowsy를 새 기준선으로 보면 L2L_10이 더하는 몫은 −0.74 K로, owner 판정 기준(−1.0 K)에 못 미친다. 앱별로는 열점이 core(ren, exu)인 CPU 쪽 4앱(swaptions, freqmine, streamcluster, blackscholes)에서 −0.75 ~ −1.88 K이고, canneal·dedup·fluidanimate는 +0.12 ~ +0.29 K(나빠짐)다. 이 세 앱은 L2L_10 단독에서도 +0.11 ~ +0.14 K였다(하위 유닛으로 나누면 exu 조각이 열점이 되는 몫이 floorplan 이득보다 크다).
+- **corr 회계에서는 L2L_10이 결합을 나쁘게 한다**(+0.57 ~ +0.83 K). 하위 유닛 floorplan 자체가 팀 block 모델보다 corr에서 +2.08 K 뜨겁게 보기 때문이다(layout_bound 7.6절). S0 기준(같은 해상도끼리)으로는 결합 −2.38 K(corr r0.14), −2.97 K(stock r0.14)다.
+- s = 1(모든 줄 잠, 상한)에서도 순서는 같다: 결합 −2.99 K(stock r0.14).
+
+## 4. 상한 계산 2: GDVFS 여유 (에뮬레이션, `scripts/emu_combo.py`, `table_emu.md`)
+
+**방법:** layout_bound `emu_layout.py`(GDVFS 74.5 °C 규칙, stock, r 0.15, HF base 기록, 낮은 core는 0.97 V / 2.25 GHz, 기록 시간은 다시 맞추지 않음)에 cb-drowsy 절감을 기록마다 넣었다: `llc<i>`, `core<i>_l2`의 (전력 − 동적) × 데이터 몫 × (1 − R) × s. s는 3절 보정값. 5 GDVFS 앱 × {team, team+D, L2L_10, L2L_10+D}. team과 L2L_10(s = 0)은 layout_bound 에뮬레이션과 같은 값이 나왔다(team 낮은 동작점 % 29.5 / 18.8 / 48.8 / 42.8 / 49.3 그대로, L2L_10은 첫 반복들이 같아 중간에 멈추고 layout_bound 값을 썼다).
+
+성능 환산: owner gem5 L2L_10 GDVFS 쌍의 앱별 비 k = (gem5 이득 %) / (에뮬레이션 낮은 동작점 % 감소)로 바꿨다. 같은 앱에서 같은 비가 cb-drowsy에도 맞는다는 가정이다(cb-drowsy는 core가 아니라 캐시 전력을 줄이므로 열점까지 가는 길이 다르다). streamcluster는 k가 음수(−0.02)라 환산값은 의미가 없다.
+
+| 앱 | s | 낮은 동작점 %: team / team+D / L2L_10 / L2L_10+D (n) | 감소 %p: D / L2L_10 / L2L_10+D | stretch_mean %: team / team+D / L2L_10 / L2L_10+D | k (%/%p) | 환산 이득 % (team 대비): D / L2L_10 / L2L_10+D | L2L_10+D vs team+D % |
+| --- | ---: | --- | --- | --- | ---: | --- | ---: |
+| swaptions | 0.57 | 49.3 / 43.5 / 39.5 / 33.0 (12) | 5.8 / 9.8 / 16.3 | 17.01 / 15.00 / 13.62 / 11.37 | 0.164 | +0.96 / +1.61 / +2.67 | +1.72 |
+| blackscholes | 0.65 | 29.5 / 21.8 / 19.5 / 12.3 (9) | 7.7 / 10.0 / 17.2 | 10.35 / 7.65 / 6.84 / 4.32 | 0.142 | +1.09 / +1.42 / +2.44 | +1.34 |
+| freqmine | 0.56 | 48.8 / 42.6 / 38.3 / 31.4 (15) | 6.3 / 10.5 / 17.4 | 16.09 / 14.03 / 12.63 / 10.36 | 0.204 | +1.28 / +2.15 / +3.56 | +2.27 |
+| bodytrack | 0.57 | 18.8 / 14.0 / 9.9 / 5.8 (14) | 4.8 / 8.9 / 13.0 | 5.77 / 4.31 / 3.18 / 1.78 | 0.262 | +1.25 / +2.34 / +3.40 | +2.14 |
+| streamcluster | 0.34 | 42.8 / 38.3 / 32.6 / 27.5 (12) | 4.5 / 10.2 / 15.2 | 3.92 / 3.51 / 2.99 / 2.52 | -0.022 | -0.10 / -0.22 / -0.33 | -0.23 |
+| 평균 (4앱, streamcluster 제외) | | | | | | +1.15 / +1.88 / +3.02 | +1.87 |
+
+- n = L2L_10+D 반복 수. 각 반복의 낮은 동작점 %는 마지막 반복들에서 0.1 %p 안으로 멈췄다(blackscholes 12.3 ×7, bodytrack 5.8 ×9, freqmine 31.4/31.5, streamcluster 27.5 ×5, swaptions 32.9/33.0). 15회를 다 채우지 않고 멈춘 뒤 마지막 두 반복의 평균을 썼다.
+- **GDVFS 여유에서도 더해진다.** 낮은 동작점 시간 감소는 결합이 단독 합과 ±0.7 %p 안이다(합 / 결합 %p: swaptions 15.6 / 16.3, blackscholes 17.7 / 17.2, freqmine 16.8 / 17.4, bodytrack 13.7 / 13.0, streamcluster 14.7 / 15.2). cb-drowsy 위에서도 L2L_10의 감소 몫은 단독 때와 같다(L2L_10+D − D: 10.5, 9.5, 11.1, 8.2, 10.7 %p; 단독 9.8, 10.0, 10.5, 8.9, 10.2 %p).
+- 환산 이득(4앱 평균, streamcluster 제외): cb-drowsy 단독 +1.15%, L2L_10 단독 +1.88%(gem5 실측 그대로), 결합 +3.02%(팀 floorplan·drowsy 없음 대비). cb-drowsy 위에서 L2L_10이 더하는 몫 +1.87%로 단독(+1.88%)과 같다.
+- load +1 지연 상한(layout_bound l: swaptions 0.33, blackscholes 1.30, freqmine 1.35, bodytrack 1.15, streamcluster 0.91%)을 빼면 cb-drowsy 위 L2L_10 순이득은 swaptions +1.39, blackscholes +0.04, freqmine +0.92, bodytrack +0.99, streamcluster −1.14%, 4앱 평균 +0.84%, 5앱 평균 +0.44%다. L2L_10 단독 순이득(5앱 +0.45%)과 같다. 즉 cb-drowsy와 합쳐도 L2L_10 몫은 늘지도 줄지도 않는다.
+- 이 환산은 에뮬레이션 낮은 동작점 시간 → gem5 이득의 비를 L2L_10 gem5 쌍에서 가져왔다. cb-drowsy가 GDVFS 아래서 실제로 얼마나 빨라지는지는 gem5로 잰 적이 없다. 에뮬레이션은 기록 시간을 다시 맞추지 않고, cb-drowsy의 깨움 에너지와 cycle 변화(팀 측정 −0.06 ~ +0.20%, dedup 제외)를 넣지 않았다.
+
+## 5. 추천 run
+
+마감 2026-12-18 23:59. 지금 2026-12-16 21시. 약 50시간. PC1은 gem5 동시 5개, run당 6 ~ 9시간.
+
+| 순위 | 후보 | 비교 | 앱·run 수 | 시간 | 기대 이득 | 실패할 수 있는 이유 |
+| --- | --- | --- | --- | --- | --- | --- |
+| **1 (추천)** | 팀 틀 replay: cb-drowsy + L2L_10 floorplan | 팀 cb-drowsy run(8앱)의 전력 기록을 L2L_10 floorplan으로 HotSpot replay (`rc_thermal.py 0.14` + `layout.install`) vs 같은 run의 팀 floorplan 값(팀 표). 팀 base run도 같은 방식으로 L2L_10 replay하면 4칸 표가 된다 | 8앱 × {base, cb-drowsy} = 16 replay, **gem5 0** | replay 앱당 수십 분, 병렬로 1 ~ 2시간. 팀 run 출력 받는 시간 별도 | 최고 온도: cb-drowsy 단독 −1.29 K → 결합 약 −2.0 K(팀 base 대비, stock r0.14 screening −2.05). L2L_10 몫 평균 −0.74 K(CPU 4앱 −0.75 ~ −1.88, canneal·dedup·fluidanimate +0.1 ~ +0.3). 성능 비용은 load +1 상한 −0.26 ~ +1.35%(layout_bound 7.3절 l, 다른 바이너리) | 팀 run 출력(power.txt.gz, waffle.json, LP 구간 파일)이 Promms PC에만 있다. 팀 회계(stock)와 하위 유닛 전력 분할(owner gen spec은 HF run의 앱별 고정 비율)이 맞는지 확인 필요. corr 회계로는 이득이 없다(+0.69 K) |
+| 2 | gem5 GDVFS 결합 | team+D+GDVFS vs L2L_10+D+GDVFS (같은 새 바이너리) | 5앱 × 2 = 10 run (2 묶음) | merge·online GDVFS 수정·재빌드 3 ~ 5시간 + 시작 상태(에뮬레이션 마지막 상태, team+D는 `emu/<app>_team_s<s>/`, L2L_10+D는 다시 돌려 start.steady를 남겨야 함, 약 1시간) + 12 ~ 18시간 = 16 ~ 24시간 | L2L_10+D vs team+D 환산 +1.34 ~ +2.27%(4앱 평균 +1.87%, streamcluster −0.23%), load +1 상한을 빼면 4앱 +0.84%, 5앱 +0.44%. L2L_10 단독 gem5 결과(+1.46%, 순 +0.45%)와 같은 크기라 새로 보여 주는 것이 적다 | gem5 재빌드(SLICC) 실패나 지연, online GDVFS 수정의 검증 시간, owner 기존 GDVFS run(team, L2L_10)은 바이너리가 달라(o3 interrupt 패치 없음) cb-drowsy 자체의 GDVFS 이득은 이 10 run으로 잴 수 없다(그러려면 team+GDVFS 5 run 추가, 3 묶음 18 ~ 27시간, 마감 위험) |
+| – | T2 directory P/C-state | – | – | – | – | 코드 없음 |
+
+**가장 추천: 1번(팀 틀 HotSpot replay).** gem5 없이 팀 cb-drowsy run 위에서 결합 온도를 바로 낸다(screening 기대: 팀 base 대비 −2.05 K, cb-drowsy 단독 대비 −0.74 K, stock r0.14). 필요한 것은 팀 run 출력 파일 전달뿐이다. 2번은 마감 안에 들 수는 있지만 재빌드(SLICC 변경)와 online GDVFS 수정이 앞에 있고, 에뮬레이션으로 본 L2L_10 몫(+1.87%, 순 +0.44 ~ +0.84%)이 단독 결과와 같아 결합으로 새로 얻는 숫자가 적다. 2번을 한다면 1번이 끝난 뒤, 그리고 PC1이 비어 있을 때 한다.
+
+- 3절과 4절의 요약: 온도(자기 정상 상태)와 GDVFS 여유 둘 다 cb-drowsy와 L2L_10은 거의 더해진다(겹침 ≤ 0.11 K, 낮은 동작점 시간 감소는 합과 ±0.7 %p 안). 결합은 각각보다 낫지만, cb-drowsy를 기준선으로 놓으면 L2L_10이 더하는 몫은 L2L_10 단독과 같은 크기(stock r0.14 −0.74 K, GDVFS 순 +0.44%)라 owner 판정 기준(−1.0 K 또는 순 +1%)에는 여전히 못 미친다.
+
+## 파일
+- `scripts/combo.py`: screening(보정 `calib`, 결합 `eval`), `scripts/run_combo.sh`
+- `scripts/emu_combo.py`: GDVFS 에뮬레이션 + cb-drowsy 절감(`layout_bound/scripts/emu_layout.py`에서 만듦), `scripts/run_emu.sh`, `scripts/run_emu_d.sh`
+- `scripts/summ_combo.py`, `scripts/summ_emu.py`: 표; `scripts/_peek.py`, `_traj.py`: 에뮬레이션 진행 확인
+- `calib.json`(앱별 s), `combo.jsonl`(46 기준선 × 9 경우의 peak), `table_screen.md`, `table_emu.md`
+- PC1 원본: `~/projects/swe3021-toolchain/p2check/combine_team/`(`emu/`, `logs/`)
