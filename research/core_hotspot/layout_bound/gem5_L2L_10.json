@@ -1,0 +1,85 @@
+{
+ "swaptions": {
+  "cycles_hf_base": 81938731,
+  "team": {
+   "cycles": 87911126,
+   "low_pct": 62.84090909090909,
+   "mean_peak_c": 74.70379545454547,
+   "max_peak_c": 74.92000000000002,
+   "emu_low_pct": 49.30555555555556
+  },
+  "L2L_10": null,
+  "delay_pct": 0.3258788569717952,
+  "delay_kind": "full"
+ },
+ "blackscholes": {
+  "cycles_hf_base": 114682424,
+  "team": {
+   "cycles": 125490754,
+   "low_pct": 29.52191235059761,
+   "mean_peak_c": 74.58459760956177,
+   "max_peak_c": 74.69,
+   "emu_low_pct": 29.49389179755672
+  },
+  "L2L_10": null,
+  "delay_pct": 1.2958480891544388,
+  "delay_kind": "full"
+ },
+ "freqmine": {
+  "cycles_hf_base": 57102709,
+  "team": {
+   "cycles": 61995109,
+   "low_pct": 61.71370967741935,
+   "mean_peak_c": 74.67519354838711,
+   "max_peak_c": 74.84000000000003,
+   "emu_low_pct": 48.82880910683012
+  },
+  "L2L_10": {
+   "cycles": 60664804,
+   "low_pct": 46.05642504118616,
+   "mean_peak_c": 74.65708401976939,
+   "max_peak_c": 74.79000000000002,
+   "emu_low_pct": 38.30998248686515
+  },
+  "delay_pct": 1.3475875549091798,
+  "delay_kind": "full",
+  "gain_pct": 2.14582250351395,
+  "recovery_pct": 27.191255825361786,
+  "net_pct": 0.7982349486047702
+ },
+ "bodytrack": {
+  "cycles_hf_base": 72072015,
+  "team": {
+   "cycles": 75575438,
+   "low_pct": 19.560185185185187,
+   "mean_peak_c": 74.10765873015875,
+   "max_peak_c": 74.71000000000004,
+   "emu_low_pct": 18.802083333333332
+  },
+  "L2L_10": {
+   "cycles": 73806843,
+   "low_pct": 10.089648173207037,
+   "mean_peak_c": 74.1818809201624,
+   "max_peak_c": 74.76000000000005,
+   "emu_low_pct": 9.86111111111111
+  },
+  "delay_pct": 1.1458386448609748,
+  "delay_kind": "full",
+  "gain_pct": 2.3401716838214015,
+  "recovery_pct": 50.481914402000555,
+  "net_pct": 1.1943330389604268
+ },
+ "streamcluster": {
+  "cycles_hf_base": 86082584,
+  "team": {
+   "cycles": 94937269,
+   "low_pct": 37.30921052631579,
+   "mean_peak_c": 74.58709473684213,
+   "max_peak_c": 75.10000000000002,
+   "emu_low_pct": 42.75436046511628
+  },
+  "L2L_10": null,
+  "delay_pct": 0.9069790470044525,
+  "delay_kind": "full"
+ }
+}

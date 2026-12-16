@@ -2,9 +2,9 @@
   python3 post_L2.py <PC1 layout_bound dir> <repo layout_bound dir> [design (L2S_10)] [delay tag (lrt)]
   (another design writes table_gem5_<design>.md, gem5_<design>.json)
 cycles = ROI ticks / 333 (same work). Low % = core x record share at the low point (gdvfs.json levels).
-gain = 1 - L2S cycles / team cycles (GDVFS run faster on L2S_10). delay = the 'lrt' slowdown of the same app without
-GDVFS (delay.json; window value where the run was stopped). net = gain - delay (first order: the design's extra
-latencies applied to the L2S run). Prediction = emu_layout.py low % (last iteration).
+gain = 1 - design cycles / team cycles (GDVFS run faster on the design). delay = the slowdown of the same app without
+GDVFS under the design's delay tag (delay.json; tag l also from wire.json ld1; window value where the run was stopped).
+net = gain - delay (first order: the design's extra latencies applied to the design run). Prediction = emu_layout.py low % (last iteration).
 Note: the online GDVFS reads each core's temperature as its hottest part, with a split part's temperature = the
 power-share-weighted mean of its pieces (layout.install); the team floorplan reads block temperatures.
 """
@@ -16,6 +16,9 @@ SUF = 'safe' if DES == 'L2S_10' else DES
 HF = P.parent / 'rconv_sweep/stage'
 APPS = ['swaptions', 'blackscholes', 'freqmine', 'bodytrack', 'streamcluster']
 delay = json.load(open(O / 'delay.json')) if (O / 'delay.json').exists() else {}
+if DT == 'l' and (O / 'wire.json').exists():   # load +1 of the 4 apps measured in 5b (wire.json 'ld1', same knob)
+    for a, w in json.load(open(O / 'wire.json')).items():
+        if 'ld1' in w: delay.setdefault(f'{a}_l', {'d_pct': w['ld1']['d_pct'], 'kind': 'full'})
 
 
 def cyc(f):
