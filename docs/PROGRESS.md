@@ -91,5 +91,5 @@
 
 ## 원본 데이터
 
-- 실행 하나의 원본(gem5 통계, 0.1M cycle 전력 기록, 온도 결과)은 수백 MB라 이 저장소에 넣지 않았다.
-- LoopPoint checkpoint, 에너지 모델, 시작 상태는 Hugging Face 공개 데이터셋 `seunghaLee/swe3021-p2-inputs`에 있다.
+- Hugging Face 공개 데이터셋 [seunghaLee/shadow-tag-drowsy-cache-data](https://huggingface.co/datasets/seunghaLee/shadow-tag-drowsy-cache-data)에 LoopPoint checkpoint, 에너지 모델, 최종 실행 32개(여덟 앱 × `base`, `ws`, `waffle`, `cb-drowsy`)의 0.1M cycle 전력 기록·온도 결과·시작 상태가 있다.
+- gem5 전체 통계(실행 32개에 9 GB)와 중간 실험의 원본은 남기지 않았다.

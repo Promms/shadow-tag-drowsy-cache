@@ -1,11 +1,13 @@
-# SWE3021 Multi-core Project: gem5 + McPAT + HotSpot
+# Shadow-tag Cost-Benefit Drowsy LLC+L2 (gem5 + McPAT + HotSpot)
+
+SWE3021 Multi-core Project의 코드다.
 
 gem5 → McPAT → HotSpot으로 성능·전력·온도를 함께 보는 평가 흐름 위에서, 캐시를 이용한 에너지·온도 관리 기법을 구현하고 비교한 코드다.
 
 - 16타일 4×4 mesh CMP에서 GDP(LLC 뱅크 끄기 P1·P2 + GDVFS)와 WaFFLe(LLC way 끄기 + 미스 단위 DVFS)를 gem5 Ruby에 구현했다.
 - 제안 `cb-drowsy`(Shadow-tag Cost-Benefit Drowsy LLC+L2)를 같은 플랫폼·워크로드·실행 구간에서 WaFFLe과 비교했다. LLC와 사설 L2의 세트마다 최근에 쓴 줄 k개만 깨워 두고 나머지는 데이터를 지닌 채 재우며, k는 shadow tag가 센 위치별 hit와 비용 규칙으로 구간마다 정한다.
 
-실험 결과 데이터, 체크포인트, 디스크 이미지는 포함하지 않는다.
+실행 원본, 체크포인트, 디스크 이미지는 포함하지 않는다. LoopPoint 체크포인트와 에너지 모델, 최종 실행 32개의 전력 기록과 온도 결과는 Hugging Face 데이터셋 [seunghaLee/shadow-tag-drowsy-cache-data](https://huggingface.co/datasets/seunghaLee/shadow-tag-drowsy-cache-data)에 있다.
 
 ## 폴더
 
