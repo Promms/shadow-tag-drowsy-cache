@@ -92,4 +92,4 @@
 ## 원본 데이터
 
 - 실행 하나의 원본(gem5 통계, 0.1M cycle 전력 기록, 온도 결과)은 수백 MB라 이 저장소에 넣지 않았다.
-- LoopPoint checkpoint, 에너지 모델, 시작 상태는 Hugging Face 공개 데이터셋 `seunghaLee/swe3021-p2-inputs`에 있다. 이 데이터셋의 결과 폴더는 대류 열저항 0.15 K/W, 클럭 수정 전 `waffle`의 것이라 이 문서의 최종 수치와 다르다.
+- LoopPoint checkpoint, 에너지 모델, 시작 상태는 Hugging Face 공개 데이터셋 `seunghaLee/swe3021-p2-inputs`에 있다.
