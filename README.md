@@ -1,9 +1,9 @@
 # SWE3021 Multi-core Project: gem5 + McPAT + HotSpot
 
-성능·전력·온도를 함께 보는 평가 흐름을 만들고, 그 위에서 LLC를 이용한 온도 관리 기법을 구현·비교한 코드다.
+gem5 → McPAT → HotSpot으로 성능·전력·온도를 함께 보는 평가 흐름 위에서, 캐시를 이용한 에너지·온도 관리 기법을 구현하고 비교한 코드다.
 
-- **Problem 1:** gem5(O3 멀티코어) → McPAT → HotSpot을 연결하는 glue code와 코어 수·폭 스윕.
-- **Problem 2:** 16타일 4×4 mesh CMP에서 GDP(LLC 뱅크 끄기 P1·P2 + GDVFS)와 WaFFLe(LLC way 끄기 + 미스 단위 DVFS)를 gem5 Ruby에 구현하고, 같은 플랫폼·워크로드·실행 구간에서 비교한다.
+- 16타일 4×4 mesh CMP에서 GDP(LLC 뱅크 끄기 P1·P2 + GDVFS)와 WaFFLe(LLC way 끄기 + 미스 단위 DVFS)를 gem5 Ruby에 구현했다.
+- 제안 `cb-drowsy`(Shadow-tag Cost-Benefit Drowsy LLC+L2)를 같은 플랫폼·워크로드·실행 구간에서 WaFFLe과 비교했다. LLC와 사설 L2의 세트마다 최근에 쓴 줄 k개만 깨워 두고 나머지는 데이터를 지닌 채 재우며, k는 shadow tag가 센 위치별 hit와 비용 규칙으로 구간마다 정한다.
 
 실험 결과 데이터, 체크포인트, 디스크 이미지는 포함하지 않는다.
 
@@ -11,16 +11,15 @@
 
 | 경로 | 내용 |
 | --- | --- |
-| `problem1/` | gem5 실행 설정, gem5 → McPAT 변환기, McPAT → HotSpot 변환기. 자세한 내용은 [problem1/README.md](problem1/README.md) |
-| `problem2/` | GDP·WaFFLe 정책(`gdp_policy.py`, `waffle_policy.py`), 구간별 전력·온도 계산(`p2_mcpat.py`, `p2_energy.py`, `p2_thermal.py`) |
-| `problem2/gem5/` | Problem 2 gem5 설정(코어, 2·3단계 캐시 mesh, 실행 스크립트), 검증 스크립트, 비교 실행 스크립트 |
-| `problem2/gem5/patches/` | gem5 v25.1.0.1에 적용하는 패치 16개 (마지막 `p2-shadow-tag-drowsy`는 이 브랜치의 제안) |
+| `problem2/` | 정책(`gdp_policy.py`, `waffle_policy.py`, `drowsy_policy.py`), 구간별 전력·온도 계산(`p2_mcpat.py`, `p2_energy.py`, `p2_thermal.py`), gem5 → McPAT → HotSpot 변환기(`gem5_to_mcpat.py`, `mcpat_to_hotspot.py`). 파일별 설명은 [problem2/README.md](problem2/README.md) |
+| `problem2/gem5/` | gem5 설정(코어, 2·3단계 캐시 mesh, 실행 스크립트), 검증 스크립트, 비교 실행 스크립트 |
+| `problem2/gem5/patches/` | gem5 v25.1.0.1에 적용하는 패치 16개 (마지막 `p2-shadow-tag-drowsy`가 제안) |
 | `patches/` | McPAT·HotSpot 패치 |
-| `scripts/` | 설치, 진단, Problem 1 실행·스윕·집계 |
+| `scripts/` | 설치, 진단 |
 | `configs/` | 도구 버전 고정, 코어 구성, 전력·열 조건 |
-| `tests/` | 단위·통합 테스트 |
-| `docs/` | gem5에서 찾은 문제와 수정(`GEM5_KNOWN_ISSUES.md`), 코어 파라미터 근거(`HASWELL_BASE.md`) |
-| `results/` | 확정된 Problem 2 실험의 목적·설정·결과·해석 정리([EXPERIMENTS.md](results/EXPERIMENTS.md)), 여덟 앱의 base·ws·waffle 결과([P2_BASE_WS_WAFFLE.md](results/P2_BASE_WS_WAFFLE.md)), 제안 `cb-drowsy`를 더한 결과([P2_CB_DROWSY.md](results/P2_CB_DROWSY.md)) |
+| `tests/` | 단위 테스트 |
+| `docs/` | 날짜순 작업 기록([PROGRESS.md](docs/PROGRESS.md)), gem5에서 찾은 문제와 수정([GEM5_KNOWN_ISSUES.md](docs/GEM5_KNOWN_ISSUES.md)), WaFFLe 논문과 구현의 대조(`WAFFLE_PAPER_AUDIT.md`), 코어 파라미터 근거(`HASWELL_BASE.md`, 지금은 없는 초기 설정 파일 `configs/power_thermal.json`을 말하는 곳이 있다) |
+| `results/` | 11월의 GDP·WaFFLe 재현 실험의 목적·설정·결과·해석 정리([EXPERIMENTS.md](results/EXPERIMENTS.md)), 여덟 앱의 base·ws·waffle 결과([P2_BASE_WS_WAFFLE.md](results/P2_BASE_WS_WAFFLE.md)), 제안 `cb-drowsy`를 더한 결과([P2_CB_DROWSY.md](results/P2_CB_DROWSY.md)) |
 
 ## 참고 논문
 
@@ -44,9 +43,9 @@ source ~/projects/swe3021-toolchain/venv/bin/activate
 python scripts/doctor.py                    # 설치 확인
 ```
 
-### Problem 2용 도구 빌드
+### 실험용 도구 빌드
 
-Problem 1 빌드는 그대로 두고, 도구 폴더에서 Problem 2용 빌드를 따로 만든다. `<repo>`는 이 저장소 경로다.
+`setup.sh`가 만든 기본 빌드는 그대로 두고, 도구 폴더에서 실험용 빌드를 따로 만든다. `<repo>`는 이 저장소 경로다.
 
 gem5 (v25.1.0.1 `c8222cc`, `MESI_Two_Level`과 `MESI_Three_Level`을 한 바이너리에):
 
@@ -77,17 +76,6 @@ HotSpot 소스는 CRLF라서 `--ignore-whitespace`가 필요하다.
 
 ## 실행
 
-### Problem 1
-
-```bash
-python scripts/run_parsec.py --workload blackscholes --cores 4 --width 4 --output <결과 폴더>
-python scripts/integrate_pilot.py --pilot <gem5 결과 폴더> --output <출력 폴더>
-python scripts/run_sweep.py --output results/sweep/<이름> --jobs 4
-python scripts/collect_sweep.py --input results/sweep/<이름>
-```
-
-### Problem 2
-
 gem5 명령은 `~/projects/swe3021-toolchain/gem5`에서 실행한다.
 
 ```bash
@@ -111,6 +99,7 @@ bash <repo>/problem2/gem5/run_compare.sh bodytrack:base bodytrack:ws bodytrack:f
 | `gdp1`, `gdp2` | GDVFS + P1 / P2 |
 | `base` | 기법 없음, LLC LRU (WaFFLe 쪽 기준) |
 | `ws`, `fgdvfs`, `waffle` | WaFFLe way 끄기만, 미스 단위 DVFS만, 둘 다 |
+| `cb-drowsy` | 제안. LLC와 사설 L2의 줄 재우기, k는 shadow tag와 비용 규칙으로 정함 |
 
 온도 계산에는 도구 폴더 `p2check/` 아래의 이벤트 에너지 모델, 온도별 누설 표, 워크로드별 시작 온도 상태가 필요하다. 각각 `python -m problem2.p2_energy build`, `python -m problem2.p2_thermal leakage` / `leakage-low`, 기준 실행의 정상 상태 계산으로 만든다.
 
@@ -118,7 +107,7 @@ bash <repo>/problem2/gem5/run_compare.sh bodytrack:base bodytrack:ws bodytrack:f
 
 ```bash
 LP=1 bash <repo>/problem2/gem5/run_compare.sh bodytrack:base bodytrack:ws bodytrack:waffle
-LP=1 bash <repo>/problem2/gem5/run_compare.sh bodytrack:cb-drowsy    # 이 브랜치의 제안
+LP=1 bash <repo>/problem2/gem5/run_compare.sh bodytrack:cb-drowsy    # 제안
 cd <repo> && PYTHONPATH=. python3 problem2/rc_thermal.py 0.14 <실행 폴더> <이벤트 에너지 모델 폴더> <정상 상태 출력 폴더> <온도 출력 폴더>
 ```
 
@@ -128,7 +117,7 @@ cd <repo> && PYTHONPATH=. python3 problem2/rc_thermal.py 0.14 <실행 폴더> <�
 python -m unittest discover -s tests -v
 ```
 
-## Problem 2 구현 단계
+## 구현 단계
 
 코드 주석의 "plan step N"은 아래 단계를 가리킨다.
 

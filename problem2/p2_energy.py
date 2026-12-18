@@ -22,8 +22,8 @@ import subprocess
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from problem1.mcpat_to_hotspot import sections
-from problem1.gem5_to_mcpat import require
+from problem2.mcpat_to_hotspot import sections
+from problem2.gem5_to_mcpat import require
 from problem2.p2_mcpat import convert, dump_range, parse_dumps, stats_file
 
 MCPAT = Path.home() / 'projects/swe3021-toolchain/mcpat_p2/mcpat'     # McPAT + patches/mcpat-l1d-ports.patch
@@ -39,7 +39,7 @@ METRICS = ['Area', 'Leakage', 'Runtime Dynamic']
 
 
 def unit_sections(text, heading):
-    """As problem1 sections(), but Gate Leakage may be absent: McPAT prints
+    """As mcpat_to_hotspot.sections(), but Gate Leakage may be absent: McPAT prints
     none for the MMU (5e-5 W, which then stays in 'rest')."""
     lines, result = text.splitlines(), []
     for i, line in enumerate(lines):

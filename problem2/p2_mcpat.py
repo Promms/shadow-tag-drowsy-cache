@@ -2,7 +2,7 @@
 
 Reads one or more stats dumps of a p2_fs.py run (3-level Ruby, Garnet 4x4 mesh,
 16 O3 cores) and writes mcpat.xml, normalized.json and mapping-audit.json.
-The core model is Problem 1's (problem1.gem5_to_mcpat.core_component). Caches
+The core model is problem2.gem5_to_mcpat.core_component. Caches
 are Ruby: see configs/power_thermal_p2.json for how their counters map.
 
 Run: python3 -m problem2.p2_mcpat <gem5 outdir> <output dir> [--dumps 0-19] [--temperature K]
@@ -16,7 +16,7 @@ import re
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from problem1.gem5_to_mcpat import (Mapping, buffer_sizes, core_component, finish_template,
+from problem2.gem5_to_mcpat import (Mapping, buffer_sizes, core_component, finish_template,
                                     memory_controller, require, write_json)
 
 PROJECT = Path(__file__).resolve().parents[1]

@@ -34,8 +34,8 @@ import subprocess
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from problem1.gem5_to_mcpat import require, write_json
-from problem1.mcpat_to_hotspot import sections, validate_floorplan, read_temperatures
+from problem2.gem5_to_mcpat import require, write_json
+from problem2.mcpat_to_hotspot import sections, validate_floorplan, read_temperatures
 from problem2.p2_energy import core_parts, interval_inputs, predict, read_stats, run_all, BANKS, PARTS
 from problem2.l2_gate_policy import L2_WAY_LEAK
 from problem2.p2_mcpat import convert, dump_range

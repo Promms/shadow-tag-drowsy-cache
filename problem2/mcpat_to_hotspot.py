@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import shutil
 
-from problem1.gem5_to_mcpat import require, write_json
+from problem2.gem5_to_mcpat import require, write_json
 
 
 def sections(text, heading):

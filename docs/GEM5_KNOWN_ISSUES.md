@@ -157,6 +157,35 @@
 - develop: 2026-11-22 기준 develop에도 같은 코드가 있다. upstream 이슈·PR은 아직 검색하지 않았다.
 - 우리 실험과의 관계: 수정 전 바이너리로 돈 실행은 `base`를 포함해 모두 이 동작을 가진다. 얼마나 영향을 받았는지는 실행마다 다르고, 고친 바이너리로 다시 돌려 cycle 수가 같으면 그 실행은 이 경우를 만나지 않은 것이다.
 
+### 0.5 x86 O3가 인터럽트 둘을 게스트 진입 하나로 처리해 낮은 벡터가 ISR에 영영 남음 (수정함, upstream 검색 안 함)
+
+- 해당 문제: FS 모드의 x86 O3 코어. 코어가 인터럽트 하나를 받아들인 뒤 15 cycle 안에(trap 지연 13 기준) 벡터 값이 더 큰 인터럽트가 그 코어에 도착할 때. 도착 간격이 아니라 받아들인 시각이 기준이다(앞의 것이 ROB가 비기를 기다리는 동안 뒤의 것이 오면 큰 쪽 하나만 받아들여 문제가 없다).
+- 증상: 그 코어의 local APIC에서 앞의 벡터가 "처리 중(ISR)"으로 남아, 그 벡터 이하의 인터럽트가 그 코어에 다시는 전달되지 않는다.
+  - 앞의 것이 IPI(CALL_FUNCTION 0xfc)이면 보낸 쪽이 응답을 영영 기다려 워크로드가 멈춘다. dedup의 `cb-drowsy` 실행에서 만났다(2026-12-09): 13개 코어가 `smp_call_function_many`의 `csd_lock_wait`에서 헛돌고, CPU 3은 0xfc를 끝내 처리하지 않았으며 타이머도 받지 못했다.
+  - 앞의 것이 타이머(0xec)이면 그 코어는 타이머만 잃고 실행은 끝까지 간다(조용한 경우).
+- 원인 (소스로 확인, v25.1.0.1):
+  - `Commit::handleInterrupt`(`src/cpu/o3/commit.cc`)가 인터럽트를 처리하면 `Interrupts::updateIntrInfo`(`src/arch/x86/interrupts.cc`)가 `ISRV = IRRV`로 두고, `X86FaultBase::invoke`가 벡터를 t1에, 마이크로 PC를 ROM의 진입점에 둔다. IF와 RIP는 그대로다. 그 뒤 trap 지연(13 cycle) 동안 fetch는 `TrapPending`이라 명령어 목록이 비어 있다.
+  - 그 사이에 더 큰 벡터가 도착하면 `Interrupts::checkInterrupts`가 참이 된다(`IRRV > ISRV`, 벡터 값 비교이고 IF는 아직 1).
+  - trap squash 다음 cycle에 `Commit::propagateInterrupt`가 그 인터럽트를 잡고, 같은 cycle의 `handleInterrupt`가 명령어 목록이 비어 있어 바로 다시 처리한다. `propagateInterrupt`에는 "앞 인터럽트의 진입 마이크로코드가 아직 시작되지 않았다"는 조건이 없다. ISR에 두 벡터가 다 올라가고 t1은 뒤의 벡터로 덮인다.
+  - 게스트는 진입을 하나만 보고 EOI를 한 번 쓴다. EOI는 가장 큰 ISR 비트 하나만 지우므로 앞의 벡터가 남는다.
+  - 창은 첫 처리부터 trap squash 다음 cycle까지 15 cycle이다(squash가 첫 처리 14 cycle 뒤, 둘째 처리가 그다음 cycle). 그 뒤에는 fetch가 진입 마이크로코드를 가져와 `handleInterrupt`가 기다리고, 진입이 IF를 끄면 요청이 정리된다.
+- 실행 확인 (2026-12-10, 멈춘 지점 앞뒤만 `--debug-flags=LocalApic,Faults,Exec,Commit`로 재실행): 소스로 본 경로가 그대로 나왔다. CPU 3에 0xfc가 틱 5435001903988에, 0xfd가 5435001921637에 도착했다(53 cycle 간격. 0xfc는 ROB가 빌 때까지 47 cycle쯤 기다림). "Interrupt 252 sent to core."가 5435001919971, trap squash가 5435001924633(14 cycle 뒤), "Interrupt 253 sent to core."가 5435001924966(15 cycle 뒤)이고 두 번 모두 같은 RIP가 찍혔다. 둘 사이에 CPU 3이 실행한 명령은 없고, 그 뒤 IDT 읽기는 0xfd 하나, EOI는 한 번이며 창 끝까지 252도 253도 다시 받아들이지 않았다.
+- 수정: `problem2/gem5/patches/o3-interrupt-taken-twice.patch`(40줄, `commit.cc`·`commit.hh`).
+  - 인터럽트를 처리한 뒤 다음 명령이 commit될 때까지 표시를 켜 둔다. `handleInterrupt`가 다음 인터럽트를 실제로 받아들이려는 cycle(진행 중인 명령 없음, 명령 목록 빔)에 표시가 켜져 있으면 받아들이지 않고 통계 `commit.interruptEntryWaitCycles`를 1 올린다.
+  - 다음 cycle에 fetch가 진입 마이크로코드를 가져오면 그 인터럽트는 "창 바로 뒤에 도착한 인터럽트"와 같은 길을 간다: 명령이 진행 중이라 기다리고, 진입이 IF를 끄면 요청이 정리되고, 핸들러가 IF를 켤 때 정상으로 겹쳐 들어온다. 진입 마이크로코드의 마이크로 명령은 마지막 `eret`만 빼고 모두 delayed commit이고(`microops/base.isa`, `seqop.isa`) IF를 끄는 `wrflags`가 `eret` 바로 앞이라 그 길은 원래 안전하다.
+  - 이 판은 고치기 전 바이너리가 인터럽트를 두 번 받아들이는 바로 그 cycle에서만 다르게 움직인다. `propagateInterrupt`에서 표시가 켜진 동안 인터럽트를 아예 잡지 않는 판도 만들었지만, 이중 처리가 아닌 경우에도 fetch에 "인터럽트 대기" 신호가 몇 cycle 늦게 가서 통계가 달라질 수 있어 쓰지 않았다.
+- 확인 (2026-12-10):
+  - 새 바이너리의 통계 이름은 코어별 `commit.interruptEntryWaitCycles` 16개만 늘었다.
+  - 끝난 freqmine `cb-drowsy` 실행의 앞 100기록을 다시 돌려 줄 단위로 비교했다(host 통계와 새 통계 제외). 다른 덤프 0개, 새 통계는 모든 코어 0이다.
+  - 멈췄던 dedup 실행: 기록 0~121이 멈춘 실행과 같고, 기록 122에서 CPU 3의 새 통계만 1이다(예측대로). 끝 마커까지 갔고(측정 122,986,349 cycle, 덤프 1,230개) 새 통계가 0이 아닌 곳은 그 하나다. 즉 이중 처리 조건은 한 번 생겼고 수정이 그 한 번을 막았다.
+- 기존 실행 가려내기: `stats.txt.gz`의 I/O 버스 통계(`board.iobus.pktCount_<보낸 쪽>::<받는 쪽>`)로 코어마다 처리한 타이머 인터럽트 수를 셀 수 있다.
+  - 이 커널은 보낸 IPI 하나에 자기 LAPIC 접근 3번(ICR 읽기, ICR2·ICR 쓰기), 받은 IPI 하나에 1번(EOI), 타이머 하나에 1번(EOI)을 하고, 버스는 요청과 응답을 따로 센다. 그래서 `(자기 LAPIC 접근 − 3 × 보낸 IPI − 받은 IPI) / 2`가 타이머 수다.
+  - 이중 처리가 생기면 그 순간 EOI 하나가 모자라 1이 줄고, 그 뒤로 타이머만큼 계속 뒤진다. 타이머 주기는 모든 코어가 같아서(30기록 = 1 ms) 가운데 코어보다 두 개 이상 뒤진 코어가 있으면 이 문제다.
+  - 측정 구간에서 장치가 보낸 인터럽트는 0건이라, 인터럽트는 타이머(0xec)와 IPI(0xfb~0xfd)뿐이고 낮은 벡터가 남으면 타이머가 반드시 끊긴다.
+  - 고치기 전 바이너리로 돈 여덟 앱의 `base`·`ws`·`waffle`·`cb-drowsy` 실행은 이 검사로 모두 정상이었다(모든 코어의 타이머 수가 가운데 코어와 1 이내). 한계: 실행 끝 두 주기(60기록) 안에서 잃은 타이머는 보이지 않는다.
+- develop: 2026-11-22 기준 develop에도 `propagateInterrupt`, `IRRV > ISRV`, EOI 처리가 같은 코드다. upstream 이슈·PR은 아직 검색하지 않았다.
+- 우리 실험과의 관계: 캐시 모델과 무관하고 타이밍에 따라 어느 실행에서든 생길 수 있다. 수정이 다르게 움직이는 cycle은 고치기 전 바이너리가 이중 처리를 하는 cycle과 같으므로, 위 검사가 정상인 실행은 고친 바이너리로 다시 돌려도 통계가 같아야 한다(freqmine 100기록에서 확인). 그래서 dedup의 `cb-drowsy`만 다시 돌렸고 다른 실행은 고치기 전 결과를 그대로 쓴다.
+
 ### 0.6 주기를 바꾼 코어의 클럭 edge가 Ruby 클럭 격자에서 벗어난 채 남아 L1D 접근이 적게 세어짐 (수정함: FG-DVFS 컨트롤러에서 정렬)
 
 - 해당 문제: 코어마다 클럭 도메인을 두고 실행 중에 주기를 바꾸는 구성(우리는 `--fg-dvfs`, 333 ↔ 833 tick)에서 Ruby 캐시를 쓸 때. 낮은 주기가 기본 주기의 정수배가 아니면 생긴다.

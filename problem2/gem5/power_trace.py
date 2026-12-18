@@ -16,7 +16,7 @@ from m5.stats.gem5stats import JsonOutputVistor
 import _m5.stats as _stats
 
 TOTAL, NOZERO = 0x0010, 0x0100
-# Core counters problem1.gem5_to_mcpat.core_component reads (and the policy's IPC).
+# Core counters problem2.gem5_to_mcpat.core_component reads (and the policy's IPC).
 CORE_KEEP = re.compile(
     r'(numCycles|quiesceCycles|decode\.decodedInsts'
     r'|commitStats0\.(numInsts|numOps|functionCalls|committedInstType::.*)'

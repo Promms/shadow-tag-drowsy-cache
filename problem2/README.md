@@ -1,6 +1,6 @@
-# Problem 2
+# problem2
 
-GDP와 WaFFLe 구현. 빌드와 실행 방법은 [저장소 README](../README.md)에 있다.
+GDP와 WaFFLe 구현, 제안 `cb-drowsy`. 빌드와 실행 방법은 [저장소 README](../README.md)에 있다.
 
 | 파일 | 내용 |
 | --- | --- |
@@ -9,7 +9,8 @@ GDP와 WaFFLe 구현. 빌드와 실행 방법은 [저장소 README](../README.md
 | `waffle_cb_policy.py` | 제안: LLC way 끄기 비용-이득 규칙(shadow tag의 LRU 위치별 hit로 누설 절감과 미스 비용 비교) |
 | `l2_gate_policy.py` | 제안: 같은 규칙의 private L2 판 |
 | `drowsy_policy.py` | 제안: LLC 뱅크·private L2마다 구간마다 깨어 있는 줄 수 k를 정하는 비용 규칙 |
-| `p2_mcpat.py` | gem5 통계 → McPAT 입력 |
+| `gem5_to_mcpat.py`, `mcpat_to_hotspot.py` | gem5 통계 → McPAT 입력, McPAT 출력 → HotSpot 입력을 만드는 공통 변환기 |
+| `p2_mcpat.py` | gem5 통계 → McPAT 입력 (16타일 구성) |
 | `p2_energy.py` | McPAT로 만든 이벤트당 에너지 모델과 선형성 확인 |
 | `p2_thermal.py` | 구간별 블록 전력, 온도별 누설, floorplan, HotSpot transient 계산 |
 | `rc_thermal.py` | 끝난 LoopPoint 실행의 온도를 다른 대류 열저항으로, 실행 자기 정상 상태에서 시작해 계산 |

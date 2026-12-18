@@ -349,5 +349,5 @@ way 끄기의 부작용(메모리 쓰기, NoC 트래픽, 옮길 곳 없는 블�
 ## 9. 데이터와 재현
 
 - 코드와 실행 방법은 저장소 [README](../README.md)에 있다. 비교 실행은 `problem2/gem5/run_compare.sh APP:POLICY`.
-- 원본 데이터(gem5 `stats.txt.gz`, 0.1M cycle 전력 기록 `power.txt.gz`, 온도 `thermal.json`, 정책 기록)는 실행 하나에 수백 MB라 이 저장소에 넣지 않았다. 팀 비공개 저장소에 있다.
+- 원본 데이터(gem5 `stats.txt.gz`, 0.1M cycle 전력 기록 `power.txt.gz`, 온도 `thermal.json`, 정책 기록)는 실행 하나에 수백 MB라 이 저장소에 넣지 않았다.
 - 참고 논문 표기([GDP], [TH], [WF])는 저장소 README에 있다.
