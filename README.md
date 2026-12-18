@@ -1,55 +1,95 @@
-# Shadow-tag Cost-Benefit Drowsy LLC+L2 (gem5 + McPAT + HotSpot)
+# Shadow-tag Cost-Benefit Drowsy Cache
 
-SWE3021 Multi-core Project의 코드다.
+A leakage-saving scheme for the shared LLC and the private L2 of a 16-core chip, implemented in gem5 (Ruby) and evaluated against WaFFLe with a gem5 → McPAT → HotSpot flow.
 
-gem5 → McPAT → HotSpot으로 성능·전력·온도를 함께 보는 평가 흐름 위에서, 캐시를 이용한 에너지·온도 관리 기법을 구현하고 비교한 코드다.
+In every cache set, only the `k` most recently used lines stay awake. The other lines keep their data and sleep at a low voltage (drowsy). `k` is chosen per LLC bank and per L2 every 2M cycles, from hit counts that a small shadow-tag array collects per LRU position, using a cost-benefit rule. No way is powered off and no DVFS is used.
 
-- 16타일 4×4 mesh CMP에서 GDP(LLC 뱅크 끄기 P1·P2 + GDVFS)와 WaFFLe(LLC way 끄기 + 미스 단위 DVFS)를 gem5 Ruby에 구현했다.
-- 제안 `cb-drowsy`(Shadow-tag Cost-Benefit Drowsy LLC+L2)를 같은 플랫폼·워크로드·실행 구간에서 WaFFLe과 비교했다. LLC와 사설 L2의 세트마다 최근에 쓴 줄 k개만 깨워 두고 나머지는 데이터를 지닌 채 재우며, k는 shadow tag가 센 위치별 hit와 비용 규칙으로 구간마다 정한다.
+This was the SWE3021 Multi-core Project (Fall 2026). The documents under `docs/` and `results/` are written in Korean.
 
-실행 원본, 체크포인트, 디스크 이미지는 포함하지 않는다. LoopPoint 체크포인트와 에너지 모델, 최종 실행 32개의 전력 기록과 온도 결과는 Hugging Face 데이터셋 [seunghaLee/shadow-tag-drowsy-cache-data](https://huggingface.co/datasets/seunghaLee/shadow-tag-drowsy-cache-data)에 있다.
+## Results
 
-## 폴더
+Eight PARSEC apps (simlarge, 16 threads), relative to `base` (no power management). `waffle` is our reproduction of WaFFLe [WF] on the same platform, and `cb-drowsy` is the proposal.
 
-| 경로 | 내용 |
+| App | `waffle` cycles | `waffle` energy | `cb-drowsy` cycles | `cb-drowsy` energy | Peak temperature: `base` / `waffle` / `cb-drowsy` (°C) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| blackscholes | +0.00% | −3.61% | +0.02% | −6.03% | 78.73 / 77.86 / 77.23 |
+| bodytrack | +0.25% | −3.88% | +0.19% | −5.11% | 78.33 / 77.52 / 77.26 |
+| canneal | +39.99% | +16.49% | −0.06% | −7.61% | 61.25 / 59.33 / 60.27 |
+| dedup | +0.45% | −2.08% | −5.98% | −9.37% | 72.49 / 72.70 / 72.24 |
+| fluidanimate | −10.25% | −5.18% | +0.00% | −5.49% | 73.28 / 74.14 / 72.34 |
+| freqmine | +0.11% | −0.33% | +0.00% | −7.60% | 83.75 / 83.62 / 81.44 |
+| streamcluster | +7.98% | −3.27% | +0.20% | −3.46% | 80.77 / 77.85 / 79.73 |
+| swaptions | +0.00% | −2.50% | +0.01% | −7.33% | 84.15 / 83.42 / 81.96 |
+| **Mean** | **+3.99%** | **−0.74%** | **−0.72%** | **−6.52%** | **76.59 / 75.81 / 75.31** |
+
+- The mean is the geometric mean of the per-app ratios for cycles and energy, and the arithmetic mean for temperature.
+- `cb-drowsy` uses less energy than `waffle` on all eight apps (−5.8% on average) and stays within 0.2% of the `base` run time on seven of them.
+- Run time of these multithreaded workloads is sensitive to when threads meet at synchronization points. The large swings (canneal and fluidanimate under `waffle`, dedup under `cb-drowsy`) come from that, not from the amount of work, which is the same in every run.
+- Full tables with chip power and average temperature: [results/P2_CB_DROWSY.md](results/P2_CB_DROWSY.md) and [results/p2_cb_drowsy.csv](results/p2_cb_drowsy.csv).
+
+## How it works
+
+- **Why not turn ways off.** WaFFLe powers LLC ways off when the miss ratio is below a fixed threshold. A powered-off way loses its data, so every later access to that data becomes a miss. On this platform the fixed thresholds either turned off almost nothing or cost run time (streamcluster +8%).
+- **Drowsy lines.** A sleeping line keeps its data at 0.48 V. Touching it costs one extra cycle and a small wake-up energy (values from CACTI-P), and nothing is refetched from memory.
+- **Shadow tags.** One in eight sets is sampled (128 of 1,024 sets per LLC bank, 64 of 512 sets per L2). The sampled sets have a tag-only copy and one hit counter per LRU position. Because sleeping changes neither the data nor the LRU order, the counters give the number of wake-ups for every possible `k` at once, whatever `k` is in use.
+- **Cost-benefit rule.** Each interval, the smallest `k` is chosen such that (1) for every sleeping position, the wake-up energy is lower than the leakage saved, and (2) the total wake-up delay stays under 1% of the interval. The 1% cap is the only hand-picked value. The other values are computed from CACTI-P and McPAT.
+- **Evaluation model.** The one-cycle wake-up is simulated in gem5, the wake-up energy is added to the dynamic energy of the bank, and a sleeping line is assumed to keep 43% of its leakage (0.48 V ÷ 1.12 V).
+
+The history of the design, including what was tried and dropped, is in [docs/PROGRESS.md](docs/PROGRESS.md).
+
+## Platform
+
+| Item | Value |
 | --- | --- |
-| `problem2/` | 정책(`gdp_policy.py`, `waffle_policy.py`, `drowsy_policy.py`), 구간별 전력·온도 계산(`p2_mcpat.py`, `p2_energy.py`, `p2_thermal.py`), gem5 → McPAT → HotSpot 변환기(`gem5_to_mcpat.py`, `mcpat_to_hotspot.py`). 파일별 설명은 [problem2/README.md](problem2/README.md) |
-| `problem2/gem5/` | gem5 설정(코어, 2·3단계 캐시 mesh, 실행 스크립트), 검증 스크립트, 비교 실행 스크립트 |
-| `problem2/gem5/patches/` | gem5 v25.1.0.1에 적용하는 패치 16개 (마지막 `p2-shadow-tag-drowsy`가 제안) |
-| `patches/` | McPAT·HotSpot 패치 |
-| `scripts/` | 설치, 진단 |
-| `configs/` | 도구 버전 고정, 코어 구성, 전력·열 조건 |
-| `tests/` | 단위 테스트 |
-| `docs/` | 날짜순 작업 기록([PROGRESS.md](docs/PROGRESS.md)), gem5에서 찾은 문제와 수정([GEM5_KNOWN_ISSUES.md](docs/GEM5_KNOWN_ISSUES.md)), WaFFLe 논문과 구현의 대조(`WAFFLE_PAPER_AUDIT.md`), 코어 파라미터 근거(`HASWELL_BASE.md`, 지금은 없는 초기 설정 파일 `configs/power_thermal.json`을 말하는 곳이 있다) |
-| `results/` | 11월의 GDP·WaFFLe 재현 실험의 목적·설정·결과·해석 정리([EXPERIMENTS.md](results/EXPERIMENTS.md)), 여덟 앱의 base·ws·waffle 결과([P2_BASE_WS_WAFFLE.md](results/P2_BASE_WS_WAFFLE.md)), 제안 `cb-drowsy`를 더한 결과([P2_CB_DROWSY.md](results/P2_CB_DROWSY.md)) |
+| Simulator | gem5 v25.1.0.1, x86 full system, Ruby `MESI_Three_Level`, Garnet 4×4 mesh (XY routing), 16 tiles |
+| Core | O3, 3 GHz / 1.12 V, width 8, ROB 200 |
+| Caches | L1 I/D 64 KB, private L2 256 KB 8-way, shared LLC of 16 banks × 1 MB 16-way, LRU |
+| Memory | DDR3-1600, two channels |
+| Power and temperature | McPAT 22 nm, HotSpot with a 145-block floorplan, ambient 47 °C, convection resistance 0.14 K/W |
+| Workloads | PARSEC simlarge, 16 threads: blackscholes, bodytrack, canneal, dedup, fluidanimate, freqmine, streamcluster, swaptions |
+| Measured region | LoopPoint windows: one warm-up interval, then five measured intervals. Window ends are loop-branch markers, so every run does the same work |
+| Power record | Every 0.1M cycles. Each run starts from the steady-state temperature of its own average power |
+| WaFFLe settings | Way decision every 2M cycles, POWER_DOWN 0.025, POWER_UP 0.04, way limit 8, low operating point 1.2 GHz / 0.76 V |
 
-## 참고 논문
+## Repository layout
 
-코드 주석의 표기는 아래 논문을 가리킨다.
-
-| 표기 | 논문 |
+| Path | Contents |
 | --- | --- |
-| [GDP] | S. Chakraborty, H. K. Kapoor, "Analysing the Role of Last Level Caches in Controlling Chip Temperature", IEEE TSUSC 3(4), 2018 |
-| [TH] | S. Chakraborty, "Energy and Thermal Management of CMPs by Dynamic Cache Reconfiguration", PhD thesis, IIT Guwahati, 2018 |
-| [WF] | S. Chakraborty, M. Själander, "WaFFLe: Gated Cache-Ways with Per-Core Fine-Grained DVFS for Reduced On-Chip Temperature and Leakage Consumption", ACM TACO 18(4), 2021 |
+| `problem2/` | Policies (`drowsy_policy.py`, `waffle_policy.py`, `gdp_policy.py`), per-interval power and temperature (`p2_mcpat.py`, `p2_energy.py`, `p2_thermal.py`, `rc_thermal.py`), gem5 → McPAT → HotSpot converters (`gem5_to_mcpat.py`, `mcpat_to_hotspot.py`). Per-file notes: [problem2/README.md](problem2/README.md) |
+| `problem2/gem5/` | gem5 configuration (core, two- and three-level cache meshes, run script), check scripts, comparison script `run_compare.sh` |
+| `problem2/gem5/patches/` | 16 patches for gem5 v25.1.0.1. The last one, `p2-shadow-tag-drowsy`, is the proposal |
+| `patches/` | McPAT and HotSpot patches |
+| `scripts/` | Installation and environment check |
+| `configs/` | Pinned tool versions, core parameters, power and thermal settings |
+| `tests/` | Unit tests |
+| `docs/` | Work record ([PROGRESS.md](docs/PROGRESS.md)), gem5 bugs found and fixed ([GEM5_KNOWN_ISSUES.md](docs/GEM5_KNOWN_ISSUES.md)), comparison of our WaFFLe implementation with the paper ([WAFFLE_PAPER_AUDIT.md](docs/WAFFLE_PAPER_AUDIT.md)), sources of the core parameters ([HASWELL_BASE.md](docs/HASWELL_BASE.md)) |
+| `results/` | Final tables ([P2_CB_DROWSY.md](results/P2_CB_DROWSY.md), [P2_BASE_WS_WAFFLE.md](results/P2_BASE_WS_WAFFLE.md)) and the earlier GDP and WaFFLe reproduction experiments ([EXPERIMENTS.md](results/EXPERIMENTS.md)) |
 
-## 설치
+## Data
 
-WSL Ubuntu(또는 Linux)에서 실행한다. 도구는 저장소 밖의 도구 폴더(기본값 `~/projects/swe3021-toolchain`, 바꾸려면 `TOOL_ROOT`)에 설치한다.
+Run outputs, checkpoints and disk images are not in this repository. The Hugging Face dataset [seunghaLee/shadow-tag-drowsy-cache-data](https://huggingface.co/datasets/seunghaLee/shadow-tag-drowsy-cache-data) holds:
+
+- the LoopPoint checkpoints of the eight apps,
+- the per-event energy model,
+- the power records, temperature results and start states of the 32 final runs (eight apps × `base`, `ws`, `waffle`, `cb-drowsy`).
+
+## Setup
+
+Run on Linux or WSL Ubuntu. The tools are installed outside the repository in a tool folder (default `~/projects/swe3021-toolchain`, set `TOOL_ROOT` to change it).
 
 ```bash
-sudo bash scripts/install_dependencies.sh   # 빌드에 필요한 Ubuntu 패키지
-bash scripts/setup.sh                       # configs/tools.lock.json의 gem5·McPAT·HotSpot 받기, 빌드, Python 환경
-python3 scripts/fetch_parsec.py             # Linux 커널과 PARSEC 디스크 이미지 (압축 파일 약 8.1 GB)
+sudo bash scripts/install_dependencies.sh   # Ubuntu packages needed for the builds
+bash scripts/setup.sh                       # fetch and build gem5, McPAT, HotSpot at the versions in configs/tools.lock.json; Python environment
+python3 scripts/fetch_parsec.py             # Linux kernel and PARSEC disk image (about 8.1 GB compressed)
 source ~/projects/swe3021-toolchain/venv/bin/activate
-python scripts/doctor.py                    # 설치 확인
+python scripts/doctor.py                    # check the installation
 ```
 
-### 실험용 도구 빌드
+### Experiment builds
 
-`setup.sh`가 만든 기본 빌드는 그대로 두고, 도구 폴더에서 실험용 빌드를 따로 만든다. `<repo>`는 이 저장소 경로다.
+`setup.sh` leaves a stock build. The experiment builds are made separately in the tool folder. `<repo>` is the path of this repository.
 
-gem5 (v25.1.0.1 `c8222cc`, `MESI_Two_Level`과 `MESI_Three_Level`을 한 바이너리에):
+gem5 (v25.1.0.1 `c8222cc`, with `MESI_Two_Level` and `MESI_Three_Level` in one binary). The patches must be applied in this order:
 
 ```bash
 cd ~/projects/swe3021-toolchain/gem5
@@ -64,9 +104,7 @@ scons setconfig build/X86_P2 USE_MULTIPLE_PROTOCOLS=y RUBY_PROTOCOL_MESI_Two_Lev
 scons build/X86_P2/gem5.opt -j4 --linker=lld
 ```
 
-패치는 이 순서로 적용해야 한다.
-
-McPAT과 HotSpot:
+McPAT and HotSpot (the HotSpot sources use CRLF line endings, hence `--ignore-whitespace`):
 
 ```bash
 cd ~/projects/swe3021-toolchain
@@ -74,74 +112,66 @@ cp -a mcpat mcpat_p2 && (cd mcpat_p2 && git apply <repo>/patches/mcpat-l1d-ports
 cp -a hotspot hotspot_p2 && (cd hotspot_p2 && git apply --ignore-whitespace <repo>/patches/hotspot-final-state.patch && make)
 ```
 
-HotSpot 소스는 CRLF라서 `--ignore-whitespace`가 필요하다.
+## Running
 
-## 실행
-
-gem5 명령은 `~/projects/swe3021-toolchain/gem5`에서 실행한다.
+Run the gem5 commands from `~/projects/swe3021-toolchain/gem5`.
 
 ```bash
-# 1. ROI 시작에서 체크포인트 (Atomic 코어 16개로 Linux 부팅, PARSEC simlarge)
-build/X86_P2/gem5.opt -d <출력> <repo>/problem2/gem5/p2_fs.py three checkpoint \
+# 1. Checkpoint at the start of the ROI (Linux boot on 16 atomic cores, PARSEC simlarge)
+build/X86_P2/gem5.opt -d <outdir> <repo>/problem2/gem5/p2_fs.py three checkpoint \
     --workload bodytrack --size simlarge --checkpoint ~/projects/swe3021-toolchain/p2check/ckpt/three_bodytrack_simlarge
 
-# 2. 비교 실행: 체크포인트 복원, O3 워밍업 5천만 cycle, 5M cycle × 20 구간, 0.1M cycle마다 전력 기록,
-#    끝나면 정책 재계산 검증과 온도 계산
-bash <repo>/problem2/gem5/run_compare.sh bodytrack:none bodytrack:gdp1 bodytrack:gdp2
-bash <repo>/problem2/gem5/run_compare.sh bodytrack:base bodytrack:ws bodytrack:fgdvfs bodytrack:waffle
-```
-
-`run_compare.sh`의 정책 이름:
-
-| 이름 | 내용 |
-| --- | --- |
-| `none` | 기법 없음 (GDP 쪽 기준) |
-| `p1`, `p2` | GDP 뱅크 정책 (블록 이동, 끄는 동안 요청 멈춤) |
-| `gdvfs` | 온도 임계 기반 코어 DVFS |
-| `gdp1`, `gdp2` | GDVFS + P1 / P2 |
-| `base` | 기법 없음, LLC LRU (WaFFLe 쪽 기준) |
-| `ws`, `fgdvfs`, `waffle` | WaFFLe way 끄기만, 미스 단위 DVFS만, 둘 다 |
-| `cb-drowsy` | 제안. LLC와 사설 L2의 줄 재우기, k는 shadow tag와 비용 규칙으로 정함 |
-
-온도 계산에는 도구 폴더 `p2check/` 아래의 이벤트 에너지 모델, 온도별 누설 표, 워크로드별 시작 온도 상태가 필요하다. 각각 `python -m problem2.p2_energy build`, `python -m problem2.p2_thermal leakage` / `leakage-low`, 기준 실행의 정상 상태 계산으로 만든다.
-
-여덟 앱의 `base`·`ws`·`waffle` 결과([results/P2_BASE_WS_WAFFLE.md](results/P2_BASE_WS_WAFFLE.md))는 LoopPoint 구간 실행과, 실행마다 자기 정상 상태에서 시작하는 온도 계산(대류 열저항 0.14 K/W)으로 냈다:
-
-```bash
+# 2. Comparison runs on the LoopPoint window, with a power record every 0.1M cycles
 LP=1 bash <repo>/problem2/gem5/run_compare.sh bodytrack:base bodytrack:ws bodytrack:waffle
-LP=1 bash <repo>/problem2/gem5/run_compare.sh bodytrack:cb-drowsy    # 제안
-cd <repo> && PYTHONPATH=. python3 problem2/rc_thermal.py 0.14 <실행 폴더> <이벤트 에너지 모델 폴더> <정상 상태 출력 폴더> <온도 출력 폴더>
+LP=1 bash <repo>/problem2/gem5/run_compare.sh bodytrack:cb-drowsy
+
+# 3. Temperature, each run starting from its own steady state (convection resistance 0.14 K/W)
+cd <repo> && PYTHONPATH=. python3 problem2/rc_thermal.py 0.14 <run dir> <energy model dir> <steady-state output dir> <temperature output dir>
 ```
 
-테스트:
+Without `LP=1`, `run_compare.sh` runs a fixed window instead (50M warm-up cycles, then 20 intervals of 5M cycles), which the GDP experiments used.
+
+Policy names accepted by `run_compare.sh`:
+
+| Name | Meaning |
+| --- | --- |
+| `base` | No power management, LRU in the LLC. Reference for `ws`, `waffle`, `cb-drowsy` |
+| `ws` | WaFFLe way shutdown only ([WF] Algorithm 1) |
+| `fgdvfs` | WaFFLe fine-grained DVFS only ([WF] Algorithm 2) |
+| `waffle` | Way shutdown and fine-grained DVFS |
+| `cb-drowsy` | The proposal |
+| `none` | No power management. Reference for the GDP policies |
+| `p1`, `p2` | GDP bank shutdown policies (block migration, requests held while a bank turns off) |
+| `gdvfs` | Core DVFS driven by a temperature threshold |
+| `gdp1`, `gdp2` | GDVFS with P1 / P2 |
+
+The temperature step needs three inputs under `p2check/` in the tool folder: the per-event energy model (`python -m problem2.p2_energy build`), the leakage-versus-temperature tables (`python -m problem2.p2_thermal leakage` and `leakage-low`), and the start temperature state of each workload.
+
+Tests:
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-## 구현 단계
+## Notes for reading the code
 
-코드 주석의 "plan step N"은 아래 단계를 가리킨다.
+Comments in the code cite the papers by tag and refer to "plan step N".
 
-| 단계 | 내용 |
+| Tag | Paper |
 | --- | --- |
-| 1 | 플랫폼과 실행 방식: 16타일 4×4 mesh, 체크포인트 → 워밍업 → 측정 |
-| 2 | 구간별 전력·온도: 0.1M cycle 기록, 이벤트당 에너지 모델, 145블록 floorplan, HotSpot transient |
-| 3 | LLC 뱅크 끄기와 remap (꺼진 뱅크의 요청을 타겟 뱅크로 넘김) |
-| 4 | 뱅크를 끌 때 블록 이동, 켤 때 복귀 |
-| 5 | GDP P1·P2 정책 |
-| 6 | GDVFS (코어별 클럭 도메인, 실행 중 온도 되먹임) |
-| 7 | GDP1·GDP2 통합과 비교 실행 |
-| 8 | WaFFLe: LLC way 끄기([WF] Algorithm 1), LLC fetch 동안 요청 코어 DVFS([WF] Algorithm 2) |
+| [GDP] | S. Chakraborty, H. K. Kapoor, "Analysing the Role of Last Level Caches in Controlling Chip Temperature", IEEE TSUSC 3(4), 2018 |
+| [TH] | S. Chakraborty, "Energy and Thermal Management of CMPs by Dynamic Cache Reconfiguration", PhD thesis, IIT Guwahati, 2018 |
+| [WF] | S. Chakraborty, M. Själander, "WaFFLe: Gated Cache-Ways with Per-Core Fine-Grained DVFS for Reduced On-Chip Temperature and Leakage Consumption", ACM TACO 18(4), 2021 |
 
-주요 구성 ("plan section 2·3"):
-
-| 항목 | 값 |
+| Step | Contents |
 | --- | --- |
-| 코어 | x86 O3, 3 GHz / 1.12 V, 폭 8, ROB 200, 16개 |
-| 캐시 | L1 I/D 64 KB, 사설 L2 256 KB, 공유 LLC 1 MB 16-way × 16 뱅크 (`MESI_Three_Level`) |
-| NoC | Garnet 4×4 mesh, XY 라우팅 |
-| 메모리 | DDR3-1600 2채널 (gem5 `DualChannelDDR3_1600`, 지연이 고정이 아님) |
-| 공정 | McPAT 22 nm |
-| GDP | T = 5M cycle, δ = 5%, 최대 꺼짐 뱅크 10(P1) / 12(P2), GDVFS 임계 74.5 °C, 낮은 동작점 2.25 GHz / 0.97 V |
-| WaFFLe | way 결정 간격 2M cycle, POWER_DOWN 0.025, POWER_UP 0.04, WayLimit 8, 낮은 동작점 1.2 GHz / 0.76 V |
+| 1 | Platform and run procedure: 16-tile 4×4 mesh, checkpoint → warm-up → measurement |
+| 2 | Per-interval power and temperature: 0.1M-cycle records, per-event energy model, 145-block floorplan, HotSpot transient |
+| 3 | LLC bank shutdown and remap (requests for a bank that is off go to a target bank) |
+| 4 | Block migration when a bank turns off, and return when it turns on |
+| 5 | GDP policies P1 and P2 |
+| 6 | GDVFS (per-core clock domains, temperature feedback during the run) |
+| 7 | GDP1 and GDP2 combined, and the comparison runs |
+| 8 | WaFFLe: LLC way shutdown ([WF] Algorithm 1) and DVFS of the requesting core during an LLC fetch ([WF] Algorithm 2) |
+
+GDP settings: T = 5M cycles, δ = 5%, at most 10 (P1) / 12 (P2) banks off, GDVFS threshold 74.5 °C, low operating point 2.25 GHz / 0.97 V.
